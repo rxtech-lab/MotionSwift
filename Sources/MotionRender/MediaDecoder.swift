@@ -9,8 +9,8 @@ final class MediaDecoder {
   private let images = NSCache<NSString, RasterImage>()
   private var videos: [String: AVAssetImageGenerator] = [:]
 
-  init() {
-    images.totalCostLimit = 64 << 20
+  init(stillImageCacheBytes: Int) {
+    images.totalCostLimit = max(1, stillImageCacheBytes)
     stills.totalCostLimit = 64 << 20
   }
 
