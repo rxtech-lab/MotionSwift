@@ -77,8 +77,11 @@ final class FrameRenderWorker: Sendable {
     let renderer: Renderer
     do {
       runtime = try Runtime(bundle: bundle)
+      // Six overlapping 4K RGBA layers can occupy 190 MiB during a transition.
+      // The preview owns one renderer, while export budgets its cache per parallel worker.
       renderer = try Renderer(
-        width: composition.width, height: composition.height, scale: scale, backend: backend)
+        width: composition.width, height: composition.height, scale: scale, backend: backend,
+        stillImageCacheBytes: 256 << 20)
     } catch {
       queue.fail(error)
       return

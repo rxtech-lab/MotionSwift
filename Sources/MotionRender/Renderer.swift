@@ -27,7 +27,7 @@ public struct LayoutBox: Codable, Sendable, Equatable {
 /// A renderer owns one Skia surface and is not thread-safe; parallel renders use one per worker.
 public final class Renderer {
   public let fonts = FontCollection()
-  private let mediaDecoder = MediaDecoder()
+  private let mediaDecoder: MediaDecoder
   private var scene3D: SceneRenderer3D?
   private let canvas: Canvas
   private let size: (Int, Int)
@@ -36,7 +36,9 @@ public final class Renderer {
 
   /// `width`/`height` are composition (CSS) pixels; the surface is `scale` times larger,
   /// matching Remotion's `scale` render option. Layout boxes stay in CSS pixels.
-  public init(width: Int, height: Int, scale: Double = 1, backend: Backend = .cpu) throws {
+  public init(width: Int, height: Int, scale: Double = 1, backend: Backend = .cpu,
+              stillImageCacheBytes: Int = 64 << 20) throws {
+    mediaDecoder = MediaDecoder(stillImageCacheBytes: stillImageCacheBytes)
     let pixels = try Self.pixelSize(width: width, height: height, scale: scale)
     canvas = try Canvas(width: pixels.width, height: pixels.height, backend: backend)
     size = (width, height)
