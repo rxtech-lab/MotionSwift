@@ -120,14 +120,18 @@ globalThis.__ms_start = function() {
   };
   loadCatalog();
   globalThis.__ms_catalog = () => JSON.stringify(catalog.map(({id,width,height,fps,durationInFrames})=>({id,width,height,fps,durationInFrames})));
-  globalThis.__ms_begin = (id,frame,props) => {
+  // Unmounts the previous sample and clears timers, handles and the random seed.
+  globalThis.__ms_prepare = (id,frame) => {
     if (root) {
       reconciler.flushSync(()=>reconciler.updateContainer(null,root,null,null));
       reconciler.flushPassiveEffects(); root=null;
     }
     resetLifecycle(); sample = 'Composition "' + id + '", frame ' + frame;
-    // User modules and React state reset on every sample; vendor code is immutable and retained.
-    __ms_resetModules(); loadCatalog();
+  };
+  // Re-evaluates user modules and the catalog; vendor code is immutable and retained.
+  // The host calls this before every sample unless it retains module state between samples.
+  globalThis.__ms_reload = () => { __ms_resetModules(); loadCatalog(); };
+  globalThis.__ms_begin = (id,frame,props) => {
     const comp=catalog.find(item=>item.id===id);
     if(!comp) throw Error('Unknown composition: '+id);
     if(comp.calculateMetadata) throw Error('calculateMetadata is not supported');

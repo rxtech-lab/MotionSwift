@@ -4,6 +4,21 @@ import MotionCore
 import MotionRender
 import MotionRuntime
 
+/// Milliseconds spent producing one preview frame, by stage.
+public struct MotionFrameTimings: Sendable, Equatable {
+  /// JavaScript evaluation, split into module reload, React render, settle, commit and bridging.
+  /// Zero when the frame reused the previously evaluated tree (preview overrides).
+  public var javascript = FrameTimings()
+  /// Layout and paint into the renderer surface.
+  public var paint = 0.0
+  /// Pixel readback and display-image creation.
+  public var readback = 0.0
+  /// Whether the frame reused the previous picture because its tree did not change.
+  public var reusedImage = false
+
+  public init() {}
+}
+
 /// One rendered preview frame: a display image plus the CSS-pixel layout boxes that produced it.
 public struct MotionFrame: @unchecked Sendable {
   /// Frame number within the composition.
@@ -14,6 +29,8 @@ public struct MotionFrame: @unchecked Sendable {
   public let layout: [LayoutBox]
   /// Evaluate + layout + paint + readback time in milliseconds.
   public let renderMs: Double
+  /// `renderMs` split by stage.
+  public let timings: MotionFrameTimings
   /// The reconciled render tree, before preview overrides. The editor reads styles from it.
   public let tree: RenderNode
   /// Whether preview overrides were applied (such frames are never cached).
@@ -40,7 +57,7 @@ final class FrameRenderWorker: Sendable {
   private let queue = JobQueue()
 
   init(bundle: String, composition: Composition, props: String, scale: Double, backend: RenderBackend,
-       publicDirectory: URL? = nil) {
+       publicDirectory: URL? = nil, retainsModules: Bool = false) {
     let queue = queue
     let thread = Thread {
       // Previews never wait long for a routing service; they redraw once the route resolves.
@@ -48,7 +65,7 @@ final class FrameRenderWorker: Sendable {
       MediaSource.withPublicDirectory(publicDirectory) {
         Self.run(
           queue: queue, bundle: bundle, composition: composition, props: props, scale: scale,
-          backend: backend)
+          backend: backend, retainsModules: retainsModules)
       }
     }
     thread.name = "motionswift.preview"
@@ -71,12 +88,12 @@ final class FrameRenderWorker: Sendable {
 
   private static func run(
     queue: JobQueue, bundle: String, composition: Composition, props: String, scale: Double,
-    backend: RenderBackend
+    backend: RenderBackend, retainsModules: Bool
   ) {
     let runtime: Runtime
     let renderer: Renderer
     do {
-      runtime = try Runtime(bundle: bundle)
+      runtime = try Runtime(bundle: bundle, retainsModules: retainsModules)
       // Six overlapping 4K RGBA layers can occupy 190 MiB during a transition.
       // The preview owns one renderer, while export budgets its cache per parallel worker.
       renderer = try Renderer(
@@ -94,19 +111,22 @@ final class FrameRenderWorker: Sendable {
       let result = autoreleasepool {
         Result { () throws -> MotionFrame in
           let begin = DispatchTime.now().uptimeNanoseconds
+          var timings = MotionFrameTimings()
           let tree: RenderNode
           if let lastTree, lastTree.frame == job.frame {
             tree = lastTree.tree
           } else {
             tree = try runtime.frame(composition: composition, number: job.frame, props: props)
+            timings.javascript = runtime.lastTimings
             lastTree = (job.frame, tree)
           }
           if job.overrides.isEmpty, let lastRendered, !lastRendered.incomplete,
             tree.activeMedia.isEmpty, tree == lastRendered.tree {
             let elapsed = Double(DispatchTime.now().uptimeNanoseconds - begin) / 1_000_000
+            timings.reusedImage = true
             return MotionFrame(
               frame: job.frame, image: lastRendered.image, layout: lastRendered.layout,
-              renderMs: elapsed, tree: tree, overridden: false, incomplete: false)
+              renderMs: elapsed, timings: timings, tree: tree, overridden: false, incomplete: false)
           }
           var drawn = tree
           // Maps re-render from props; CSS and 3D overrides patch the evaluated tree natively.
@@ -114,17 +134,22 @@ final class FrameRenderWorker: Sendable {
           if !mapOverrides.isEmpty {
             drawn = try runtime.frame(composition: composition, number: job.frame, props: props, propOverrides: mapOverrides)
           }
+          if !mapOverrides.isEmpty { timings.javascript = runtime.lastTimings }
           _ = MapServices.consumeThreadPendingTiles()
+          let paintStart = DispatchTime.now().uptimeNanoseconds
           let layout = try renderer.draw(drawn.applying(job.overrides), composition: composition)
           let incomplete = MapServices.consumeThreadPendingTiles()
+          let readbackStart = DispatchTime.now().uptimeNanoseconds
+          timings.paint = Double(readbackStart - paintStart) / 1_000_000
           let image = try makeImage(
             try renderer.pixels(), width: renderer.pixelWidth, height: renderer.pixelHeight)
+          timings.readback = Double(DispatchTime.now().uptimeNanoseconds - readbackStart) / 1_000_000
           if job.overrides.isEmpty {
             lastRendered = LastRendered(tree: drawn, layout: layout, image: image, incomplete: incomplete)
           }
           let elapsed = Double(DispatchTime.now().uptimeNanoseconds - begin) / 1_000_000
           return MotionFrame(
-            frame: job.frame, image: image, layout: layout, renderMs: elapsed, tree: drawn,
+            frame: job.frame, image: image, layout: layout, renderMs: elapsed, timings: timings, tree: drawn,
             overridden: !job.overrides.isEmpty, incomplete: incomplete)
         }
       }
