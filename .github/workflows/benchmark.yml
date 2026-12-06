@@ -91,9 +91,72 @@ jobs:
           path: tests/reports/bench/
           if-no-files-found: error
           retention-days: 30
+  lyric-render:
+    name: Lyric preview vs main
+    if: github.base_ref == 'main'
+    runs-on: [self-hosted, macOS, ARM64, ui-tests]
+    # Each revision renders six full runs per workload, including the warmup.
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Resolve main revision from the tested merge
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          main_sha=$(git rev-parse --verify 'HEAD^1')
+          echo "MAIN_SHA=$main_sha" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.MAIN_SHA }}
+          path: .lyric-benchmark-main
+          persist-credentials: false
+      - name: Build both revisions for the lyric preview
+        run: |
+          set -euo pipefail
+          base="$GITHUB_WORKSPACE/.lyric-benchmark-main"
+          test "$(git -C "$base" rev-parse HEAD)" = "$MAIN_SHA"
+          root="$(mktemp -d "$RUNNER_TEMP/lyric-benchmark.XXXXXX")"
+          echo "LYRIC_BUILD_ROOT=$root" >> "$GITHUB_ENV"
+          export PATH="$HOME/.cargo/bin:$PATH"
+          for revision in main candidate; do
+            source="$GITHUB_WORKSPACE"
+            if [ "$revision" = main ]; then source="$base"; fi
+            make -C "$source" compiler native
+            MOTIONSWIFT_SOURCE="$source" swift build -c release \
+              --package-path tests/perf/lyric-probe --scratch-path "$root/$revision"
+          done
+      - name: Compare lyric preview rendering on the same runner
+        run: |
+          node tests/perf/lyrics.mjs \
+            "$LYRIC_BUILD_ROOT/main/release/lyric-preview-probe" \
+            "$LYRIC_BUILD_ROOT/candidate/release/lyric-preview-probe" \
+            tests/reports/bench/lyrics "$MAIN_SHA" "$GITHUB_SHA"
+      - name: Lyric job summary
+        if: always()
+        run: |
+          out=tests/reports/bench/lyrics
+          mkdir -p "$out"
+          if [ ! -f "$out/summary.md" ]; then
+            printf '%s\n' '## Lyric preview regression guard' '' '❌ Setup or build failed before measurement. See the workflow logs.' > "$out/summary.md"
+          fi
+          cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bench-lyrics
+          path: tests/reports/bench/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Remove temporary probe builds
+        if: always()
+        run: |
+          if [ -n "${LYRIC_BUILD_ROOT:-}" ]; then rm -rf "$LYRIC_BUILD_ROOT"; fi
   benchmark:
     name: benchmark
-    needs: measure
+    needs: [measure, lyric-render]
     if: always()
     runs-on: [self-hosted, macOS, ARM64]
     permissions:
@@ -114,15 +177,18 @@ jobs:
       - name: Include measurement status
         env:
           MEASUREMENT_RESULT: ${{ needs.measure.result }}
+          LYRIC_RESULT: ${{ needs.lyric-render.result }}
+          LYRIC_REQUIRED: ${{ github.base_ref == 'main' }}
         run: |
-          node --input-type=module -e '
+          node --input-type=module <<'JS'
             import fs from "node:fs";
-            const result = process.env.MEASUREMENT_RESULT;
-            const status = result === "success" ? "✅ All benchmark jobs passed." : "❌ Benchmark jobs: " + result + ". See the workflow logs for failed, cancelled, or missing measurements.";
+            const { MEASUREMENT_RESULT: measurements, LYRIC_RESULT: lyric, LYRIC_REQUIRED: required } = process.env;
+            const pass = measurements === "success" && (required !== "true" || lyric === "success");
+            const status = pass ? "✅ All benchmark jobs passed." : `❌ Benchmark measurements: ${measurements}. Lyric preview: ${lyric}. See the workflow logs.`;
             for (const file of ["summary.md", "comment.md"]) {
               fs.appendFileSync("tests/reports/bench/" + file, "\n" + status + "\n");
             }
-          '
+          JS
       - name: Combined job summary
         run: cat tests/reports/bench/summary.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
@@ -163,8 +229,10 @@ jobs:
         if: always()
         env:
           MEASUREMENT_RESULT: ${{ needs.measure.result }}
+          LYRIC_RESULT: ${{ needs.lyric-render.result }}
+          LYRIC_REQUIRED: ${{ github.base_ref == 'main' }}
         run: |
-          if [ "$MEASUREMENT_RESULT" != success ]; then
-            printf 'Benchmark measurements did not all succeed: %s\n' "$MEASUREMENT_RESULT"
+          if [ "$MEASUREMENT_RESULT" != success ] || { [ "$LYRIC_REQUIRED" = true ] && [ "$LYRIC_RESULT" != success ]; }; then
+            printf 'Benchmark measurements: %s. Lyric preview: %s.\n' "$MEASUREMENT_RESULT" "$LYRIC_RESULT"
             exit 1
           fi
