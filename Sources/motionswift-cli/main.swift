@@ -21,11 +21,12 @@ struct Arguments {
     while index < input.count {
       let token = input[index]
       if token.hasPrefix("--") {
-        let pieces = token.dropFirst(2).split(separator: "=", maxSplits: 1).map(String.init)
+        let pieces = token.dropFirst(2).split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
         guard let key = pieces.first, allowed.contains(key), options[key] == nil else {
           throw MotionError("Unknown or repeated option: \(token)")
         }
         if pieces.count == 2 {
+          guard !pieces[1].isEmpty else { throw MotionError("Missing value: --\(key)") }
           options[key] = pieces[1]
         } else {
           index += 1
@@ -96,25 +97,30 @@ func writeJSON<T: Encodable>(_ value: T, to path: String) throws {
 func run() throws {
   let input = Array(CommandLine.arguments.dropFirst())
   if input == ["--version"] {
-    print("motionswift 0.2.0-phase0")
+    let version = Bundle.main.executableURL.flatMap { executable in
+      let file = executable.deletingLastPathComponent().appendingPathComponent("VERSION")
+      return try? String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    print("motionswift \(version ?? "0.2.0-phase0")")
     return
   }
   if input.isEmpty || input == ["--help"] {
     print(
       """
-      motionswift check|list --project <dir> --entry <file>
-      motionswift still --project <dir> --entry <file> <composition> <out.png> --frame=0
-      motionswift render --project <dir> --entry <file> <composition> <out.mp4> --codec=h264|hevc|prores|prores4444
+      motionswift check|list [entry]
+      motionswift still [entry] <composition> [out.png] --frame=0
+      motionswift render [entry] <composition> [out.mp4] --codec=h264|hevc|prores|prores4444
+      The project defaults to the current directory. Use --project <dir> or --entry <file> to override discovery.
+      Output defaults to out/<composition>.<extension>.
       motionswift graph --project <dir> --entry <file> <out.msgraph> [--compiler=tsgo|portable --stamp=true]
       motionswift serve-graph --project <dir> --entry <file> [--port=4317 --host=127.0.0.1]
       motionswift budget --project <dir> --entry <file> <composition>
         [--frames=a-b --scale=N --compiler=portable|tsgo --modules=reset|retain|compare]
-      Options: --frames=a-b --props=file.json --report-json=file --dump-layout=file
+      Options: --frames=a-b --props=<JSON object or file> --report-json=file --dump-layout=file
                --backend=cpu|gpu (Skia raster or Skia Metal) --concurrency=N|auto --scale=N
                --encoder=software|videotoolbox|videotoolbox-shared (default: software)
                --quality=N --pixel-format=yuv420p|yuv422p10le|yuva444p10le
                --frame-step=N (output fps = source fps / N) --segments=a-b,c-d (ordered inclusive ranges)
-      Phase 0: macOS, synchronous React, strict box subset, parallel frame workers, silent video.
       """)
     return
   }
@@ -122,24 +128,25 @@ func run() throws {
   guard ["check", "list", "still", "render"].contains(command) || DeviceCommands.names.contains(command) else {
     throw MotionError("Unknown command: \(command)")
   }
-  let arguments = try Arguments(Array(input.dropFirst()))
+  var arguments = try Arguments(Array(input.dropFirst()))
   if DeviceCommands.names.contains(command) {
     try DeviceCommands.run(command, arguments)
     return
   }
-  let project = URL(fileURLWithPath: arguments.options["project"] ?? ".").standardizedFileURL
+  let project = URL(fileURLWithPath: arguments.options["project"] ?? ".", isDirectory: true).standardizedFileURL
+  let entry = try arguments.resolveEntry(for: command, in: project)
+  let props = try arguments.inputProps()
   MediaSource.publicDirectory = project.appendingPathComponent("public")
   let startup = Date()
   if command == "check" {
     let diagnostics = try Compiler(cacheEnabled: false).checkTypes(
-      project: project, entry: arguments.options["entry"] ?? "src/index.ts")
+      project: project, entry: entry)
     if !diagnostics.isEmpty {
       print(String(bytes: try JSONEncoder().encode(diagnostics), encoding: .utf8) ?? "[]")
       throw MotionError("Type checking failed")
     }
   }
-  let bundle = try Compiler(cacheEnabled: false).compile(
-    project: project, entry: arguments.options["entry"] ?? "src/index.ts")
+  let bundle = try Compiler(cacheEnabled: false).compile(project: project, entry: entry)
   let runtime = try Runtime(bundle: bundle)
   let catalog = try runtime.compositions()
   if command == "list" {
@@ -147,12 +154,7 @@ func run() throws {
     print(String(bytes: data, encoding: .utf8) ?? "[]")
     return
   }
-  let props =
-    try arguments.options["props"].map { try String(contentsOfFile: $0, encoding: .utf8) } ?? "{}"
   if command == "check" {
-    guard arguments.positional.isEmpty else {
-      throw MotionError("check takes no positional arguments")
-    }
     // Validate the dynamically produced styles as well as the compiler's static diagnostics.
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -175,13 +177,22 @@ func render(
   startup: Date
 ) throws {
   let command = CommandLine.arguments[1]
-  guard arguments.positional.count == 2 else {
-    throw MotionError("Expected <composition> <output>")
+  let ids = catalog.map(\.id).joined(separator: ", ")
+  guard let id = arguments.positional.first else {
+    throw MotionError("Specify a composition ID. Available: \(ids)")
   }
-  guard let composition = catalog.first(where: { $0.id == arguments.positional[0] }) else {
-    throw MotionError("Unknown composition: \(arguments.positional[0])")
+  guard let composition = catalog.first(where: { $0.id == id }) else {
+    throw MotionError("Unknown composition: \(id). Available: \(ids)")
   }
-  let output = URL(fileURLWithPath: arguments.positional[1])
+  let outputPath: String
+  if arguments.positional.count == 2 {
+    outputPath = arguments.positional[1]
+  } else {
+    guard !id.contains("/") else { throw MotionError("Pass an output path for composition \(id)") }
+    let ext = command == "still" ? "png" : try arguments.encodingOptions.fileExtension
+    outputPath = "out/\(id).\(ext)"
+  }
+  let output = URL(fileURLWithPath: outputPath)
   try FileManager.default.createDirectory(
     at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
   let startupMs = Date().timeIntervalSince(startup) * 1000

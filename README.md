@@ -41,6 +41,16 @@ struct VideoPreview: View {
 
 ## Render
 
+From an existing Remotion project on Apple Silicon, use the npm CLI to render a supported composition:
+
+```sh
+npx @motionswift/cli render src/index.ts MyVideo out/video.mp4
+```
+
+The package includes the compiler, native renderer, and media tools. Run `npx @motionswift/cli list` to discover composition IDs. See the [CLI options](npm/cli/README.md) and [npm release setup](docs/npm-release.md).
+
+For a working example, open the [tested revision of praveenrnw/remotion](https://github.com/praveenrnw/remotion/tree/ec7f3e13548eb25a6d37295b4e54ffa4a518a788) and run `npx @motionswift/cli render src/index.ts HeroStatement out/hero.mp4`. The original project renders a three-second, 1080p H.264 video at 30 fps.
+
 Export a silent H.264 video on macOS using Metal and shared IOSurface buffers with VideoToolbox. Call this function on a background worker; the output directory must exist.
 
 ```swift

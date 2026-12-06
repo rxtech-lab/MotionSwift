@@ -29,7 +29,8 @@ public struct Compiler {
       ["--project", config.path, "--pretty", "false", "--listFiles"], directory: project)
     guard compilation.status == 0 else { throw MotionError("tsgo: \(compilation.output)") }
     try inspect(files: compilation.output.components(separatedBy: .newlines), vendor: vendor)
-    let javascriptExtension = ["mts": "mjs", "cts": "cjs"][project.appendingPathComponent(entry).pathExtension] ?? "js"
+    let entryExtension = project.appendingPathComponent(entry).pathExtension
+    let javascriptExtension = ["mts": "mjs", "mjs": "mjs", "cts": "cjs", "cjs": "cjs"][entryExtension] ?? "js"
     return emitted.appendingPathComponent(entry).deletingPathExtension().appendingPathExtension(javascriptExtension)
   }
 
@@ -219,6 +220,13 @@ public struct Compiler {
     let temporary = files.temporaryDirectory.appendingPathComponent("motionswift-compiler-\(UUID().uuidString)")
     try files.createDirectory(at: temporary, withIntermediateDirectories: true)
     defer { try? files.removeItem(at: temporary) }
+    // The npm distribution stages signed, executable toolchains beside the compiler resources.
+    // SwiftPM consumers keep using the compressed archives.
+    let tools = try resource("Toolchains")
+    let installed = tools.appendingPathComponent("darwin-\(architecture)")
+    if files.fileExists(atPath: installed.path) {
+      return try body(installed, temporary)
+    }
     for (name, archive) in [
       ("typescript", "typescript-typescript-darwin-\(architecture)-7.0.2.tgz"),
       ("esbuild", "esbuild-darwin-\(architecture)-0.28.1.tgz"),
@@ -226,7 +234,7 @@ public struct Compiler {
       let destination = temporary.appendingPathComponent(name)
       try files.createDirectory(at: destination, withIntermediateDirectories: true)
       let result = try run(URL(fileURLWithPath: "/usr/bin/tar"),
-        ["-xzf", try resource("Toolchains/\(archive)").path, "--strip-components=1", "-C", destination.path])
+        ["-xzf", tools.appendingPathComponent(archive).path, "--strip-components=1", "-C", destination.path])
       guard result.status == 0 else { throw MotionError("Cannot unpack \(name): \(result.output)") }
     }
     return try body(temporary, temporary)
@@ -260,6 +268,9 @@ public struct Compiler {
     }
   }
 
+}
+
+extension Compiler {
   private func inspect(files: [String], vendor: URL, subset: Bool = true) throws {
     guard let context = JSContext() else { throw MotionError("Cannot create compiler inspector") }
     context.evaluateScript(try String(contentsOf: resource("inspect.js"), encoding: .utf8))
@@ -275,9 +286,7 @@ public struct Compiler {
       guard result?.toString() == "[]" else { throw MotionError(result?.toString() ?? "Compiler inspection failed") }
     }
   }
-}
 
-extension Compiler {
   fileprivate func resource(_ path: String) throws -> URL {
     guard let root = Bundle.module.resourceURL?.appendingPathComponent("Resources") else {
       throw MotionError("Missing embedded compiler resources")
