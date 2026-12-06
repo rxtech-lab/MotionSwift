@@ -220,3 +220,9 @@ node tests/perf/bench.mjs --engines cpu,gpu --tiers 4k --native-bin .build/relea
 ```
 
 Output appears in `tests/reports/bench/summary.md`.
+
+## Lyric preview regression guard
+
+Pull requests into `main` compare the proposed merge with the exact `main` revision used to create it. The same Apple Silicon runner builds both revisions and renders the same synthetic lyric fixtures through MotionPlayer's GPU preview worker. The 1080p fixtures cover bilingual word highlights over layered 4K artwork and sequential 4K footage. Builds, asset generation, player startup, and video encoding are outside the timed frame work.
+
+Each workload uses one warmup per revision and five measured pairs, alternating which revision goes first. Each run renders all 240 frames in order, with frame zero excluded from its p50 and p95. The gate fails when the median paired p50 or p95 slowdown exceeds 5%, when sampled output differs by more than 2% mean RGB error, or when measurements are missing or fail. This measures renderer capacity without playback pacing. The `bench-results` artifact includes commit SHAs, the summary, raw frame timings, and render logs under `lyrics/`.
