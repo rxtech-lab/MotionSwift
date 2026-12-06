@@ -21,7 +21,7 @@ import os
 destination = Path(sys.argv[1])
 # Match the source and generated assets committed by @semantic-release/git.
 paths = subprocess.check_output(['git', 'ls-files', '-z', 'Package.swift', 'Sources',
-                                 'Examples/MotionShowcase', 'tests/Swift', 'tests/Showcase']).split(b'\0')
+                                 'Examples/MotionShowcase', 'tests/Swift', 'tests/CLI', 'tests/Showcase']).split(b'\0')
 for raw in paths:
     if not raw:
         continue

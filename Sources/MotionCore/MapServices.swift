@@ -1,7 +1,10 @@
-import CoreGraphics
-import CryptoKit
 import Foundation
+#if os(Linux)
+import FoundationNetworking
+#else
+import CoreGraphics
 import ImageIO
+#endif
 #if canImport(MapKit)
 import MapKit
 #endif
@@ -180,9 +183,15 @@ public enum MapServices {
       } else {
         data = try appleTile(tile)
       }
+      #if canImport(ImageIO)
       guard CGImageSourceCreateWithData(data as CFData, nil).flatMap({ CGImageSourceGetCount($0) > 0 ? $0 : nil }) != nil else {
         throw MotionError("Map tile \(tile.provider)/\(tile.style)/\(tile.zoom)/\(tile.x)/\(tile.y) is not an image")
       }
+      #else
+      guard data.starts(with: [0x89, 0x50, 0x4e, 0x47]) || data.starts(with: [0xff, 0xd8]) || data.starts(with: Data("RIFF".utf8)) else {
+        throw MotionError("Map provider returned an invalid raster tile")
+      }
+      #endif
       store(data, at: cache)
       rememberTileData(data, key: cache.path)
       return data
@@ -191,6 +200,11 @@ public enum MapServices {
 
   /// A deterministic, uncached grid tile for offline renders.
   static func placeholderTile(_ tile: Tile) throws -> Data {
+    #if os(Linux)
+    let color = (tile.x + tile.y).isMultiple(of: 2) ? "0xedeae1" : "0xe3e0d8"
+    return try Subprocess.run("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=\(color):s=256x256",
+      "-vf", "drawbox=x=0:y=0:w=256:h=256:t=2:c=0xb3b8bd", "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1"])
+    #else
     guard let context = CGContext(data: nil, width: 256, height: 256, bitsPerComponent: 8, bytesPerRow: 0,
       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
     else { throw MotionError("Cannot draw an offline map tile") }
@@ -208,6 +222,7 @@ public enum MapServices {
     CGImageDestinationAddImage(destination, image, nil)
     guard CGImageDestinationFinalize(destination) else { throw MotionError("Cannot encode an offline map tile") }
     return data as Data
+    #endif
   }
 
   private static func appleTile(_ tile: Tile) throws -> Data {
@@ -317,7 +332,7 @@ extension MapServices {
     }
     let normalized = RouteRequest(mode: request.mode, points: request.points.map { [normalizeLongitude($0[0]), $0[1]] })
     let canonical = (try? JSONEncoder.sorted.encode(normalized)) ?? Data()
-    let key = SHA256.hash(data: canonical).map { String(format: "%02x", $0) }.joined()
+    let key = ContentDigest.sha256(canonical)
     if let memory = routeMemory.withLock({ $0[key] }) { return memory }
     let cache = cacheDirectory.appendingPathComponent("routes/\(key).json")
     if let data = try? Data(contentsOf: cache), let text = String(bytes: data, encoding: .utf8) {

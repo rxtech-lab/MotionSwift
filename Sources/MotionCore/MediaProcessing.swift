@@ -1,4 +1,6 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
 import Foundation
 
 /// What a host processor is asked to produce for one media element in one frame.
@@ -25,6 +27,7 @@ public struct MediaProcessRequest: Sendable, Equatable {
 /// on decoded media before MotionSwift draws it. Media elements opt in with a `process` key; the
 /// processor receives the decoded frame (or, for `<Img>`, the decoded still) and returns the image
 /// to draw, or nil to draw nothing. Called on render worker threads, concurrently.
+#if canImport(CoreGraphics)
 public enum MediaProcessing {
   public typealias Processor = @Sendable (_ image: CGImage, _ request: MediaProcessRequest) throws -> CGImage?
 
@@ -37,3 +40,4 @@ public enum MediaProcessing {
     set { lock.withLock { current = newValue } }
   }
 }
+#endif

@@ -1,0 +1,89 @@
+name: Pack native CLI
+on:
+  workflow_call:
+    inputs:
+      platform:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+    secrets:
+      BUILD_CERTIFICATE_BASE64:
+        required: false
+      P12_PASSWORD:
+        required: false
+      SIGNING_CERTIFICATE_NAME:
+        required: false
+    outputs:
+      artifact_id:
+        value: ${{ jobs.pack.outputs.artifact_id }}
+      digest:
+        value: ${{ jobs.pack.outputs.digest }}
+permissions:
+  contents: read
+jobs:
+  pack:
+    runs-on: ${{ fromJSON(inputs.platform == 'darwin-arm64' && '["self-hosted","macOS","ARM64"]' || inputs.platform == 'linux-x64' && '["blacksmith-8vcpu-ubuntu-2404"]' || '["blacksmith-8vcpu-ubuntu-2404-arm"]') }}
+    timeout-minutes: 90
+    outputs:
+      artifact_id: ${{ steps.pack.outputs.artifact_id }}
+      digest: ${{ steps.pack.outputs.digest }}
+    env:
+      VERSION: ${{ inputs.version }}
+      PLATFORM: ${{ inputs.platform }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: ./.github/actions/setup
+        if: runner.os == 'macOS'
+      - name: Verify Apple candidate
+        if: runner.os == 'macOS'
+        run: |
+          make compiler native
+          swift build -c release --product motionswift
+          bin=$(swift build -c release --show-bin-path)
+          swift test -c release --no-parallel --filter MotionCLITests
+          node scripts/test-headless.mjs native "$bin/motionswift" tests/headless
+      - name: Import release signing identity
+        if: runner.os == 'macOS' && github.event_name == 'release'
+        uses: apple-actions/import-codesign-certs@v7
+        with:
+          p12-file-base64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          p12-password: ${{ secrets.P12_PASSWORD }}
+          keychain: npm-cli-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Stage Apple payload
+        if: runner.os == 'macOS'
+        env:
+          SIGNING_CERTIFICATE_NAME: ${{ github.event_name == 'release' && secrets.SIGNING_CERTIFICATE_NAME || '' }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then test -n "$SIGNING_CERTIFICATE_NAME"; fi
+          bash scripts/package-npm.sh "$VERSION" "$RUNNER_TEMP/npm-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" native
+      - uses: actions/download-artifact@v8
+        if: runner.os == 'Linux'
+        with:
+          name: linux-products-${{ inputs.platform == 'linux-x64' && 'amd64' || 'arm64' }}-${{ github.sha }}
+          path: .build/linux-products
+      - name: Stage tested Linux executable, Swift resources and helpers
+        if: runner.os == 'Linux'
+        run: |
+          docker build --target build -t motionswift-build -f scripts/linux/Dockerfile scripts/linux
+          mkdir -p "$RUNNER_TEMP/npm-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker run --rm -v "$PWD:/work" -v "$RUNNER_TEMP/npm-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT:/stage" \
+            -e VERSION -e PLATFORM motionswift-build bash -euc '
+              test "$(node -p '\''process.platform + "-" + process.arch'\'')" = "$PLATFORM"
+              tar xf .build/linux-products/products.tar -C .build/linux-products
+              bash scripts/linux/media-source.sh
+              bash scripts/package-npm.sh "$VERSION" /stage native "$PWD/.build/linux-products"
+              chmod -R a+rX /stage'
+      - uses: ./.github/actions/pack-cli
+        id: pack
+        with:
+          directory: ${{ runner.temp }}/npm-${{ github.run_id }}-${{ github.run_attempt }}/cli-${{ inputs.platform }}
+          name: ${{ inputs.platform }}

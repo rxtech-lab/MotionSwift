@@ -28,7 +28,9 @@ public struct LayoutBox: Codable, Sendable, Equatable {
 public final class Renderer {
   public let fonts = FontCollection()
   private let mediaDecoder: MediaDecoder
+  #if canImport(Metal)
   private var scene3D: SceneRenderer3D?
+  #endif
   private let canvas: Canvas
   private let size: (Int, Int)
   private let pixelScale: Double
@@ -43,6 +45,7 @@ public final class Renderer {
     canvas = try Canvas(width: pixels.width, height: pixels.height, backend: backend)
     size = (width, height)
     pixelScale = scale
+    try fonts.loadProjectFonts(in: MediaSource.publicDirectory)
   }
 
   /// Output pixel dimensions for a composition size at `scale`.
@@ -106,7 +109,9 @@ public final class Renderer {
 
   /// Unpremultiplied RGBA8888 pixels of the last drawn frame.
   public func pixels() throws -> Data { try canvas.rgba() }
+  #if canImport(Metal)
   public func videoFrame() throws -> MetalVideoFrame { try canvas.videoFrame() }
+  #endif
 
   private func transform(_ style: Style, width: Double, height: Double) throws {
     let origin = try style.origin(width: width, height: height)
@@ -248,12 +253,16 @@ public final class Renderer {
       try canvas.svg(Data(src.utf8), width: width, height: height)
     }
     if node.type == "ms-three" {
+      #if canImport(Metal)
       guard let scene = node.scene else { throw MotionError("<ThreeCanvas> did not commit a scene") }
       if scene3D == nil { scene3D = try SceneRenderer3D() }
       // R3F sizes the WebGL canvas in CSS pixels times the clamped device pixel ratio (Remotion's scale).
       let image = try scene3D!.render(scene, devicePixelRatio: pixelScale)
       try canvas.image(image.pixels, pixelWidth: image.width, pixelHeight: image.height,
                        width: width, height: height, fit: "fill")
+      #else
+      throw MotionError("<ThreeCanvas> requires the Apple Metal renderer")
+      #endif
     }
     if node.type == "img" || node.type == "ms-video" {
       guard let src = node.src else { throw MotionError("Missing media source") }

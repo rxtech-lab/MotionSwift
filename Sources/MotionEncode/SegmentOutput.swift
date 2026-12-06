@@ -1,4 +1,4 @@
-#if os(macOS)
+#if os(macOS) || os(Linux)
 import Foundation
 import MotionCore
 
@@ -28,11 +28,12 @@ public final class SegmentOutput {
       process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
       process.arguments = ["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "1", "-i", list.path,
                            "-map", "0:v:0", "-map", "0:a?", "-c", "copy", result.path]
-      try process.run()
+      try Subprocess.start(process)
       while process.isRunning {
-        if cancelled() { process.terminate(); process.waitUntilExit(); throw MotionError("Concatenation cancelled") }
+        if cancelled() { process.terminate(); Subprocess.wait(process); throw MotionError("Concatenation cancelled") }
         Thread.sleep(forTimeInterval: 0.01)
       }
+      Subprocess.wait(process)
       guard process.terminationStatus == 0 else { throw MotionError("Segment concatenation failed") }
     }
     guard !cancelled() else { throw MotionError("Render cancelled") }

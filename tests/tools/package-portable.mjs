@@ -16,7 +16,7 @@ const output = process.env.MOTIONSWIFT_PORTABLE_RESOURCES
   : path.join(repo, 'Sources/MotionPortable/JavaScript');
 const deps = path.join(repo, 'tests/node_modules');
 const require = createRequire(path.join(repo, 'tests/package.json'));
-const esbuild = require.resolve(`@esbuild/darwin-${process.arch}/bin/esbuild`);
+const esbuild = require.resolve(`@esbuild/${process.platform}-${process.arch}/bin/esbuild`);
 const modules = name => path.join(deps, name);
 fs.mkdirSync(output, {recursive: true});
 

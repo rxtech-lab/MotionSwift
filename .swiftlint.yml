@@ -3,6 +3,7 @@ included:
   - Sources
   - Examples
   - tests/Swift
+  - tests/CLI
   - tests/Showcase
   - tests/ShowcaseUI
 excluded:

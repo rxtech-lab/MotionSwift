@@ -1,5 +1,9 @@
 import Foundation
+#if os(Linux)
+import MotionJavaScript
+#else
 import JavaScriptCore
+#endif
 import MotionCore
 
 /// Compiles TS/TSX projects inside JavaScriptCore with the bundled Sucrase transform, and edits

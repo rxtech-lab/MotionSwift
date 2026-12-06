@@ -1,5 +1,9 @@
 import Foundation
+#if os(Linux)
+import MotionJavaScript
+#else
 import JavaScriptCore
+#endif
 import MotionCore
 
 /// Milliseconds spent in each stage of one `Runtime.frame` evaluation.
@@ -43,6 +47,9 @@ public final class Runtime {
     timeout = timeoutInMilliseconds / 1000
     self.retainsModules = retainsModules
     guard let context = JSContext() else { throw MotionError("Cannot create JavaScriptCore context") }
+    #if os(Linux)
+    context.limitExecution(to: timeout)
+    #endif
     self.context = context
     guard let url = Bundle.module.url(forResource: "engine", withExtension: "js", subdirectory: "JavaScript") else {
       throw MotionError("Missing JavaScript runtime resource")

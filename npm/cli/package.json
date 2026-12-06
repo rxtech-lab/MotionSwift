@@ -2,7 +2,7 @@
   "name": "@motionswift/cli",
   "version": "0.0.0",
   "private": true,
-  "description": "Render supported Remotion compositions natively on Apple Silicon Macs",
+  "description": "Headless native rendering for MotionSwift-compatible projects on macOS and Linux",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -12,9 +12,13 @@
   "bin": {
     "motionswift": "bin/motionswift.cjs"
   },
-  "files": ["bin"],
+  "files": [
+    "bin"
+  ],
   "optionalDependencies": {
-    "@motionswift/cli-darwin-arm64": "0.0.0"
+    "@motionswift/cli-darwin-arm64": "0.0.0",
+    "@motionswift/cli-linux-x64": "0.0.0",
+    "@motionswift/cli-linux-arm64": "0.0.0"
   },
   "publishConfig": {
     "access": "public"

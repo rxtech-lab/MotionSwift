@@ -1,6 +1,10 @@
-#if os(macOS)
+#if os(macOS) || os(Linux)
 import Foundation
+#if os(Linux)
+import MotionJavaScript
+#else
 import JavaScriptCore
+#endif
 import MotionCore
 import MotionPortable
 
@@ -128,7 +132,7 @@ public struct Compiler {
       let name = "\(entry).bundle.js"
       return ModuleGraph(
         entry: name, modules: [name: .init(code: code, dependencies: dependencies, sourceMap: sourceMap)], packages: packages.sorted(),
-        producer: "tsgo 7.0.2 + esbuild 0.28.1 (macOS)", stamped: false)
+        producer: "tsgo 7.0.2 + esbuild 0.28.1 (native)", stamped: false)
     }
     // A project edited during compilation must not poison the identity captured before emission.
     if cacheEnabled, try NativeGraphCache.manifest(project) == manifest {
@@ -214,7 +218,7 @@ public struct Compiler {
     #elseif arch(x86_64)
     let architecture = "x64"
     #else
-    throw MotionError("Embedded compiler supports Apple Silicon and Intel macOS")
+    throw MotionError("Embedded compiler requires arm64 or x86-64")
     #endif
     let files = FileManager.default
     let temporary = files.temporaryDirectory.appendingPathComponent("motionswift-compiler-\(UUID().uuidString)")
@@ -222,14 +226,19 @@ public struct Compiler {
     defer { try? files.removeItem(at: temporary) }
     // The npm distribution stages signed, executable toolchains beside the compiler resources.
     // SwiftPM consumers keep using the compressed archives.
+    #if os(Linux)
+    let platform = "linux"
+    #else
+    let platform = "darwin"
+    #endif
     let tools = try resource("Toolchains")
-    let installed = tools.appendingPathComponent("darwin-\(architecture)")
+    let installed = tools.appendingPathComponent("\(platform)-\(architecture)")
     if files.fileExists(atPath: installed.path) {
       return try body(installed, temporary)
     }
     for (name, archive) in [
-      ("typescript", "typescript-typescript-darwin-\(architecture)-7.0.2.tgz"),
-      ("esbuild", "esbuild-darwin-\(architecture)-0.28.1.tgz"),
+      ("typescript", "typescript-typescript-\(platform)-\(architecture)-7.0.2.tgz"),
+      ("esbuild", "esbuild-\(platform)-\(architecture)-0.28.1.tgz"),
     ] {
       let destination = temporary.appendingPathComponent(name)
       try files.createDirectory(at: destination, withIntermediateDirectories: true)
@@ -253,9 +262,9 @@ public struct Compiler {
     let pipe = Pipe()
     process.standardOutput = pipe
     process.standardError = pipe
-    try process.run()
+    try Subprocess.start(process)
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
+    Subprocess.wait(process)
     return (process.terminationStatus, String(bytes: data, encoding: .utf8) ?? "Invalid UTF-8 output")
   }
 
@@ -288,9 +297,13 @@ extension Compiler {
   }
 
   fileprivate func resource(_ path: String) throws -> URL {
+    #if os(Linux)
+    let root = Bundle.module.bundleURL.appendingPathComponent("Resources")
+    #else
     guard let root = Bundle.module.resourceURL?.appendingPathComponent("Resources") else {
       throw MotionError("Missing embedded compiler resources")
     }
+    #endif
     let url = root.appendingPathComponent(path)
     guard FileManager.default.fileExists(atPath: url.path) else {
       throw MotionError("Missing embedded compiler resource: \(path). Run make compiler before building.")
@@ -363,7 +376,7 @@ private struct CompilerImport: Decodable {
 }
 #endif
 
-#if os(macOS)
+#if os(macOS) || os(Linux)
 /// Bounded process-local graph cache. All project source/config/package bytes participate in the
 /// identity; external inputs reported by esbuild are checked again before returning a hit.
 private final class NativeGraphCache {

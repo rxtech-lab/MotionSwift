@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import MotionCore
 
 /// Fetches module graphs from a Mac (`motionswift serve-graph`) or a cloud graph service, for

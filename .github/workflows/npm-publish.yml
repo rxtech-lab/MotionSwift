@@ -1,5 +1,4 @@
 name: Publish npm CLI
-
 on:
   push:
   release:
@@ -9,116 +8,152 @@ permissions:
   contents: read
 
 jobs:
-  package:
-    runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 120
+  linux:
+    uses: ./.github/workflows/linux-cli.yml
+
+  launcher:
+    needs: linux
+    runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
-      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_id: ${{ steps.pack.outputs.artifact_id }}
+      digest: ${{ steps.pack.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Resolve npm version from the GitHub Release
-        id: version
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - id: version
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
           tag="$RELEASE_TAG"
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
           fi
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::Expected a v-prefixed release version"; exit 1; }
+          bash scripts/package-npm.sh "${tag#v}" "$RUNNER_TEMP/npm" cli
+          [[ "$tag" == v* ]]
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
-          echo "VERSION=${tag#v}" >> "$GITHUB_ENV"
-          echo "NPM_STAGE=$RUNNER_TEMP/npm-cli-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
-      - uses: ./.github/actions/setup
-      - name: Build compiler and native renderer
-        run: make compiler native
-      - name: Import Developer ID certificate for the release
-        if: github.event_name == 'release'
-        uses: apple-actions/import-codesign-certs@v7
+          node scripts/test-npm-release.mjs
+      - uses: ./.github/actions/pack-cli
+        id: pack
         with:
-          p12-file-base64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
-          p12-password: ${{ secrets.P12_PASSWORD }}
-          keychain: npm-cli-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Stage and pack both npm packages
+          directory: ${{ runner.temp }}/npm/cli
+          name: launcher
+
+  mac:
+    needs: launcher
+    uses: ./.github/workflows/pack-native-cli.yml
+    with:
+      platform: darwin-arm64
+      version: ${{ needs.launcher.outputs.version }}
+    secrets:
+      BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+      P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+      SIGNING_CERTIFICATE_NAME: ${{ secrets.SIGNING_CERTIFICATE_NAME }}
+
+  amd:
+    needs: launcher
+    uses: ./.github/workflows/pack-native-cli.yml
+    with:
+      platform: linux-x64
+      version: ${{ needs.launcher.outputs.version }}
+
+  arm:
+    needs: launcher
+    uses: ./.github/workflows/pack-native-cli.yml
+    with:
+      platform: linux-arm64
+      version: ${{ needs.launcher.outputs.version }}
+
+  install:
+    name: Clean install (${{ matrix.platform }})
+    needs: [launcher, mac, amd, arm]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin-arm64
+            runner: '["self-hosted","macOS","ARM64"]'
+          - platform: linux-x64
+            runner: '["blacksmith-8vcpu-ubuntu-2404"]'
+          - platform: linux-arm64
+            runner: '["blacksmith-8vcpu-ubuntu-2404-arm"]'
+    runs-on: ${{ fromJSON(matrix.runner) }}
+    timeout-minutes: 45
+    env: &archive-env
+      VERSION: ${{ needs.launcher.outputs.version }}
+      EXPECTED_DIGESTS: >-
+        {"cli":"${{ needs.launcher.outputs.digest }}","cli-darwin-arm64":"${{ needs.mac.outputs.digest }}",
+        "cli-linux-x64":"${{ needs.amd.outputs.digest }}","cli-linux-arm64":"${{ needs.arm.outputs.digest }}"}
+    steps:
+      - &checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - &download
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.launcher.outputs.artifact_id }},${{ needs.mac.outputs.artifact_id }},${{ needs.amd.outputs.artifact_id }},${{ needs.arm.outputs.artifact_id }}
+          path: tarballs
+          merge-multiple: true
+      - &node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install and render from the candidate archives
         env:
-          SIGNING_CERTIFICATE_NAME: ${{ github.event_name == 'release' && secrets.SIGNING_CERTIFICATE_NAME || '' }}
+          PLATFORM: ${{ matrix.platform }}
         run: |
-          set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == release ]]; then test -n "$SIGNING_CERTIFICATE_NAME"; fi
-          bash scripts/package-npm.sh "$VERSION" "$NPM_STAGE"
-          mkdir -p "$NPM_STAGE/tarballs"
-          for package in cli-darwin-arm64 cli; do
-            npm pack "$NPM_STAGE/$package" --pack-destination "$NPM_STAGE/tarballs" --ignore-scripts --silent
-          done
-      - name: Render from the packed CLI in a clean consumer
-        run: |
-          bash scripts/test-npm-cli.sh "$NPM_STAGE/tarballs/motionswift-cli-$VERSION.tgz" \
-            "$NPM_STAGE/tarballs/motionswift-cli-darwin-arm64-$VERSION.tgz"
-      - name: Dry-run npm publish on push
-        if: github.event_name == 'push'
-        run: |
-          set -euo pipefail
-          for tgz in "$NPM_STAGE"/tarballs/*.tgz; do
-            # The dry run deliberately reuses the latest released version, which may already exist on npm.
-            npm publish "$tgz" --dry-run --force --access public --ignore-scripts --registry=https://registry.npmjs.org
-          done
-      - name: Upload verified tarballs for publishing
-        id: upload
-        if: github.event_name == 'release'
-        uses: actions/upload-artifact@v7
-        with:
-          name: npm-cli-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ env.NPM_STAGE }}/tarballs/*.tgz
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
+          test "$(node -p 'process.platform + "-" + process.arch')" = "$PLATFORM"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            bash scripts/test-npm-cli.sh tarballs "$VERSION" tests/headless
+          else
+            harness=$(mktemp -d)
+            cp scripts/{check-native-install.mjs,npm-test-registry.mjs,npm-archives.mjs,test-headless.mjs,test-npm-cli.sh} "$harness/"
+            cp -R tests/headless/frames "$harness/frames"
+            docker build --target consumer -t motionswift-consumer -f scripts/linux/Dockerfile scripts/linux
+            docker run --rm --network none -e VERSION -e EXPECTED_DIGESTS \
+              -v "$PWD/tarballs:/archives:ro" -v "$harness:/harness:ro" motionswift-consumer \
+              bash /harness/test-npm-cli.sh /archives "$VERSION" /harness
+          fi
+
+  dry-run:
+    if: github.event_name == 'push'
+    needs: [launcher, mac, amd, arm, install]
+    runs-on: ubuntu-latest
+    env: *archive-env
+    steps:
+      - *checkout
+      - *download
+      - *node
+      - run: node scripts/publish-npm.mjs dry-run tarballs "$VERSION"
 
   publish:
     if: github.event_name == 'release'
-    needs: package
+    needs: [launcher, mac, amd, arm, install]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: read
       id-token: write
-    env:
-      VERSION: ${{ needs.package.outputs.version }}
+    env: *archive-env
     steps:
-      - uses: actions/download-artifact@v8
-        with:
-          artifact-ids: ${{ needs.package.outputs.artifact_id }}
-          path: tarballs
-          merge-multiple: true
+      - *checkout
+      - *download
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
-      - name: Publish native payload before the launcher
+      - name: Publish natives, verify registry integrity, then publish and verify launcher
         env:
-          # Optional for the initial publish. Both packages can then use npm trusted publishing.
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          set -euo pipefail
-          args=(--access public --ignore-scripts --registry=https://registry.npmjs.org)
-          if [[ "$VERSION" == *-* ]]; then args+=(--tag next); fi
-          for package in cli-darwin-arm64 cli; do
-            tgz="tarballs/motionswift-$package-$VERSION.tgz"
-            metadata="https://registry.npmjs.org/@motionswift%2f$package/$VERSION"
-            status=$(curl --silent --show-error --retry 3 --output metadata.json --write-out '%{http_code}' "$metadata")
-            case "$status" in
-              404) npm publish "$tgz" "${args[@]}" ;;
-              200)
-                # A rerun after a partial publish may reuse the exact artifact already in the registry.
-                expected="sha512-$(openssl dgst -sha512 -binary "$tgz" | openssl base64 -A)"
-                [[ "$(jq -er .dist.integrity metadata.json)" == "$expected" ]] || { echo "::error::$package@$VERSION already exists with different bytes"; exit 1; }
-                echo "@motionswift/$package@$VERSION is already published"
-                ;;
-              *) echo "::error::npm registry returned HTTP $status"; exit 1 ;;
-            esac
-          done
+        run: node scripts/publish-npm.mjs release tarballs "$VERSION"
