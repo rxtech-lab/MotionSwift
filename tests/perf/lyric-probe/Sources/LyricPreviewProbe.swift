@@ -56,6 +56,10 @@ struct LyricPreviewProbe {
       if sampleFrames.contains(index) {
         fingerprints.append(Fingerprint(frame: index, pixels: try rgbSamples(frame.image)))
       }
+      if (index + 1).isMultiple(of: 30) {
+        let progress = "Rendered \(index + 1)/\(composition.durationInFrames) frames\n"
+        FileHandle.standardError.write(Data(progress.utf8))
+      }
     }
 
     let data = try JSONEncoder().encode(Run(samplesMs: samplesMs, fingerprints: fingerprints))

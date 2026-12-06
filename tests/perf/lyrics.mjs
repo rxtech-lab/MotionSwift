@@ -1,7 +1,10 @@
-import {execFileSync} from 'node:child_process';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {createInterface} from 'node:readline';
+import {pipeline} from 'node:stream/promises';
 import {fileURLToPath} from 'node:url';
 import {generateLyricAssets} from './lyric-assets.mjs';
 
@@ -62,20 +65,41 @@ export function comparePairs(pairs) {
   return {metrics, outputError, pass: outputError <= maxPixelError && metrics.every(metric => metric.pass)};
 }
 
-function measure(binary, project, composition, reportPath) {
-  const stderr = fs.openSync(reportPath + '.log', 'w');
+export async function measure(binary, project, composition, reportPath, stallMs = 180_000) {
+  const output = fs.openSync(reportPath + '.json', 'w');
+  const child = spawn(binary, [project, composition], {stdio: ['ignore', output, 'pipe']});
+  let renderedFrames = 0;
+  let stalled = false;
+  const watchdog = setTimeout(() => {
+    stalled = true;
+    child.kill('SIGKILL');
+  }, stallMs);
   try {
-    const stdout = execFileSync(binary, [project, composition], {
-      encoding: 'utf8', stdio: ['ignore', 'pipe', stderr], timeout: 180_000,
+    const lines = createInterface({input: child.stderr, crlfDelay: Infinity});
+    lines.on('line', line => {
+      const match = /^Rendered (\d+)\/240 frames$/.exec(line);
+      const frames = match && Number(match[1]);
+      if (frames > renderedFrames && frames <= frameCount) {
+        renderedFrames = frames;
+        watchdog.refresh();
+        console.log(`${path.basename(reportPath)}: ${line}`);
+      }
     });
-    fs.writeFileSync(reportPath + '.json', stdout);
-    const report = JSON.parse(stdout);
+    const [[code, signal]] = await Promise.all([
+      once(child, 'close'),
+      pipeline(child.stderr, fs.createWriteStream(reportPath + '.log')),
+    ]);
+    if (stalled) throw Error(`No render progress for ${stallMs / 1000}s after ${renderedFrames}/${frameCount} frames`);
+    if (code !== 0) throw Error(`Probe exited with ${signal ?? `code ${code}`}`);
+    const report = JSON.parse(fs.readFileSync(reportPath + '.json', 'utf8'));
     validateRun(report);
     return report;
   } catch (error) {
+    child.kill('SIGKILL');
     throw Error(`${path.basename(reportPath)}: ${error.message}; see ${path.basename(reportPath)}.log`);
   } finally {
-    fs.closeSync(stderr);
+    clearTimeout(watchdog);
+    fs.closeSync(output);
   }
 }
 
@@ -130,7 +154,7 @@ async function run([mainProbe, candidateProbe, out, mainSha, candidateSha]) {
         for (const revision of order) {
           const label = run === 0 ? 'warmup' : `pair-${run}`;
           console.log(`${composition} ${label} ${revision}`);
-          pair[revision] = measure(binaries[revision], project, composition, path.join(out, `${composition}-${label}-${revision}`));
+          pair[revision] = await measure(binaries[revision], project, composition, path.join(out, `${composition}-${label}-${revision}`));
         }
         if (run > 0) pairs.push(pair);
       }
