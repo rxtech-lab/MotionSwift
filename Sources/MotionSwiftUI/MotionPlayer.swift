@@ -68,11 +68,18 @@ public final class MotionPlayer {
     public var backend: RenderBackend
     /// Upper bound for cached rendered frames, so replay and scrubbing skip re-rendering.
     public var cacheBytes: Int
+    /// Evaluates user modules once per preview worker instead of once per frame. Module-level work
+    /// (parsing data, precomputing layout) then stops costing every frame. Compositions that mutate
+    /// module state while rendering may differ from exports, which always re-evaluate.
+    public var retainsModules: Bool
 
-    public init(scale: Double = 2, backend: RenderBackend = .cpu, cacheBytes: Int = 256 << 20) {
+    public init(
+      scale: Double = 2, backend: RenderBackend = .cpu, cacheBytes: Int = 256 << 20, retainsModules: Bool = false
+    ) {
       self.scale = scale
       self.backend = backend
       self.cacheBytes = cacheBytes
+      self.retainsModules = retainsModules
     }
   }
 
@@ -311,7 +318,8 @@ public final class MotionPlayer {
     }
     worker = FrameRenderWorker(
       bundle: bundle, composition: composition, props: props, scale: configuration.scale,
-      backend: configuration.backend, publicDirectory: publicDirectory)
+      backend: configuration.backend, publicDirectory: publicDirectory,
+      retainsModules: configuration.retainsModules)
     show(currentFrame)
   }
 
@@ -353,7 +361,9 @@ public final class MotionPlayer {
       pause()
     }
   }
+}
 
+extension MotionPlayer {
   private func present(_ frame: MotionFrame) {
     if isPlaying, displayedFrame?.frame != frame.frame {
       playbackRate.record(at: ProcessInfo.processInfo.systemUptime)
@@ -368,9 +378,6 @@ public final class MotionPlayer {
     liveFPS = playbackRate.value(at: ProcessInfo.processInfo.systemUptime)
   }
 
-}
-
-extension MotionPlayer {
   /// Shares compiled code and its asset folder with another preview without recompiling.
   public var compiledSource: MotionSource? {
     bundle.map { .bundle($0, publicDirectory: publicDirectory) }

@@ -2,19 +2,46 @@ import Foundation
 import JavaScriptCore
 import MotionCore
 
+/// Milliseconds spent in each stage of one `Runtime.frame` evaluation.
+public struct FrameTimings: Sendable, Equatable, Codable {
+  /// Re-evaluating user modules and the catalog. Zero when modules are retained.
+  public var modules = 0.0
+  /// Unmounting the previous sample and rendering the composition with React.
+  public var render = 0.0
+  /// Running effects, timers and `delayRender` handles until the sample settles.
+  public var settle = 0.0
+  /// Diffing the host tree into mutations in JavaScript.
+  public var commit = 0.0
+  /// Applying the mutations in Swift (JavaScriptCore bridging) and snapshotting the tree.
+  public var bridge = 0.0
+
+  public init() {}
+
+  public var total: Double { modules + render + settle + commit + bridge }
+}
+
 /// A worker and its retained tree are confined to their creating thread.
 public final class Runtime {
   private let context: JSContext
   private var nodes: [String: RetainedNode] = [:]
   private var identity: String?
   private let timeout: TimeInterval
+  private let retainsModules: Bool
+  private var modulesDirty = true
   public private(set) var mutationCount = 0
+  /// Stage timings of the last `frame` call.
+  public private(set) var lastTimings = FrameTimings()
 
-  public init(bundle: String, timeoutInMilliseconds: Double = 30_000) throws {
+  /// - Parameter retainsModules: Keeps user module state between samples instead of re-evaluating
+  ///   every module per frame. Module-level work (data parsing, layout tables) then runs once, as in
+  ///   a Remotion browser tab. Compositions that mutate module state while rendering may differ by
+  ///   frame order, so exports keep the default.
+  public init(bundle: String, timeoutInMilliseconds: Double = 30_000, retainsModules: Bool = false) throws {
     guard timeoutInMilliseconds.isFinite, timeoutInMilliseconds > 0 else {
       throw MotionError("Runtime timeout must be positive and finite")
     }
     timeout = timeoutInMilliseconds / 1000
+    self.retainsModules = retainsModules
     guard let context = JSContext() else { throw MotionError("Cannot create JavaScriptCore context") }
     self.context = context
     guard let url = Bundle.module.url(forResource: "engine", withExtension: "js", subdirectory: "JavaScript") else {
@@ -70,6 +97,7 @@ public final class Runtime {
     _ = try call("__ms_invalidate")
     nodes.removeAll()
     identity = nil
+    modulesDirty = true
   }
 
   /// Evaluates a frame. `propOverrides` (source stamp → editor key → value) replace props of
@@ -99,7 +127,24 @@ public final class Runtime {
       let deadline = ProcessInfo.processInfo.systemUptime + timeout
       // Time spent waiting on map services (route lookups) does not count against the deadline.
       let hostStart = MapServices.threadHostSeconds
+      var timings = FrameTimings()
+      var mark = DispatchTime.now().uptimeNanoseconds
+      func lap() -> Double {
+        let now = DispatchTime.now().uptimeNanoseconds
+        defer { mark = now }
+        return Double(now - mark) / 1_000_000
+      }
+      _ = try call("__ms_prepare", [composition.id, number])
+      timings.render = lap()
+      // The first sample after loading or invalidation always re-evaluates, after the lifecycle
+      // reset, so module-level timers and delayRender handles behave exactly as before.
+      if !retainsModules || modulesDirty {
+        _ = try call("__ms_reload")
+        modulesDirty = false
+        timings.modules = lap()
+      }
       _ = try call("__ms_begin", [composition.id, number, props])
+      timings.render += lap()
       var settled = false
       for iteration in 0..<10_000 {
         let done = try call("__ms_step").toBool()
@@ -111,11 +156,16 @@ public final class Runtime {
           throw MotionError("Composition \(composition.id), frame \(number): async lifecycle did not settle within \(timeout)s. \(pending)")
         }
       }
+      timings.settle = lap()
       let operations = try call("__ms_commit")
+      timings.commit = lap()
       mutationCount = Int(operations.forProperty("length").toInt32())
       for index in 0..<mutationCount { try apply(operations.atIndex(index)!) }
       guard nodes["0"] != nil else { throw MotionError("Frame did not produce a render tree") }
-      return try snapshot("0")
+      let tree = try snapshot("0")
+      timings.bridge = lap()
+      lastTimings = timings
+      return tree
     } catch {
       try? invalidate()
       throw MotionError("Composition \(composition.id), frame \(number): \(error)")

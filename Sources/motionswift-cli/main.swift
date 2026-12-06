@@ -15,7 +15,7 @@ struct Arguments {
     let allowed: Set<String> = [
       "project", "entry", "frame", "frames", "props", "report-json", "dump-layout", "codec",
       "concurrency", "backend", "scale", "encoder", "compiler", "stamp", "port", "host",
-      "quality", "pixel-format", "frame-step", "segments",
+      "quality", "pixel-format", "frame-step", "segments", "modules",
     ]
     var index = 0
     while index < input.count {
@@ -50,6 +50,9 @@ struct Arguments {
     }
     if options["encoder"] == "videotoolbox-shared", backend != .gpu {
       throw MotionError("--encoder=videotoolbox-shared requires --backend=gpu")
+    }
+    if let value = options["modules"], !["reset", "retain", "compare"].contains(value) {
+      throw MotionError("--modules must be reset, retain or compare")
     }
     if let value = options["quality"], Double(value) == nil { throw MotionError("Invalid --quality") }
     if let value = options["pixel-format"], VideoPixelFormat(rawValue: value) == nil { throw MotionError("Invalid --pixel-format") }
@@ -104,7 +107,8 @@ func run() throws {
       motionswift render --project <dir> --entry <file> <composition> <out.mp4> --codec=h264|hevc|prores|prores4444
       motionswift graph --project <dir> --entry <file> <out.msgraph> [--compiler=tsgo|portable --stamp=true]
       motionswift serve-graph --project <dir> --entry <file> [--port=4317 --host=127.0.0.1]
-      motionswift budget --project <dir> --entry <file> <composition> [--frames=a-b --scale=N --compiler=portable|tsgo]
+      motionswift budget --project <dir> --entry <file> <composition>
+        [--frames=a-b --scale=N --compiler=portable|tsgo --modules=reset|retain|compare]
       Options: --frames=a-b --props=file.json --report-json=file --dump-layout=file
                --backend=cpu|gpu (Skia raster or Skia Metal) --concurrency=N|auto --scale=N
                --encoder=software|videotoolbox|videotoolbox-shared (default: software)

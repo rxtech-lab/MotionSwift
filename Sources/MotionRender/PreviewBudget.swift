@@ -39,6 +39,14 @@ public struct PreviewBudgetReport: Codable, Sendable {
   public let coldMs: Double
   /// Warm frames, in milliseconds.
   public let javascript: Stage
+  /// JavaScript breakdown: module re-evaluation, React render, settling, commit diff, Swift bridging.
+  public let modules: Stage
+  public let react: Stage
+  public let settle: Stage
+  public let commit: Stage
+  public let bridge: Stage
+  /// Whether user modules were retained between samples.
+  public let retainsModules: Bool
   public let paint: Stage
   public let readback: Stage
   public let total: Stage
@@ -51,9 +59,11 @@ public struct PreviewBudgetReport: Codable, Sendable {
 
   public var summary: String {
     String(
-      format: "%@ %dx%d@%.2gx %@: JS p50 %.1f ms · paint %.1f ms · readback %.1f ms · "
+      format: "%@ %dx%d@%.2gx %@%@: JS p50 %.1f ms (modules %.1f · react %.1f · settle %.1f · commit %.1f · bridge %.1f) · "
+        + "paint %.1f ms · readback %.1f ms · "
         + "total p50 %.1f / p95 %.1f ms (budget %.1f ms, %.0f%% within) · %.1f fps sustainable · JIT %@",
-      composition, width, height, scale, backend, javascript.p50, paint.p50, readback.p50, total.p50, total.p95,
+      composition, width, height, scale, backend, retainsModules ? " retained-modules" : "", javascript.p50,
+      modules.p50, react.p50, settle.p50, commit.p50, bridge.p50, paint.p50, readback.p50, total.p50, total.p95,
       budgetMs, withinBudget * 100, sustainableFPS, jit)
   }
 }
@@ -62,15 +72,16 @@ public enum PreviewBudget {
   /// Renders `frames` (default: every frame up to 60) and reports per-stage timings.
   public static func measure(
     bundle: String, composition: Composition, frames: [Int]? = nil, props: String = "{}", scale: Double = 1,
-    backend: RenderBackend = .cpu
+    backend: RenderBackend = .cpu, retainsModules: Bool = false
   ) throws -> PreviewBudgetReport {
     let numbers = frames ?? Array(0..<min(composition.durationInFrames, 60))
     guard !numbers.isEmpty else { throw MotionError("No frames to measure") }
     let coldStart = DispatchTime.now().uptimeNanoseconds
-    let runtime = try Runtime(bundle: bundle)
+    let runtime = try Runtime(bundle: bundle, retainsModules: retainsModules)
     let renderer = try Renderer(
       width: composition.width, height: composition.height, scale: scale, backend: backend)
     var javascript: [Double] = []
+    var stages: [FrameTimings] = []
     var paint: [Double] = []
     var readback: [Double] = []
     var total: [Double] = []
@@ -89,6 +100,7 @@ public enum PreviewBudget {
           if numbers.count > 1 { return }
         }
         javascript.append(Double(evaluated - begin) / 1e6)
+        stages.append(runtime.lastTimings)
         paint.append(Double(painted - evaluated) / 1e6)
         readback.append(Double(end - painted) / 1e6)
         total.append(Double(end - begin) / 1e6)
@@ -99,7 +111,10 @@ public enum PreviewBudget {
     return PreviewBudgetReport(
       composition: composition.id, width: composition.width, height: composition.height, scale: scale,
       backend: backend.rawValue, fps: composition.fps, budgetMs: budget, frames: total.count,
-      bundleBytes: bundle.utf8.count, coldMs: cold, javascript: .init(javascript), paint: .init(paint),
+      bundleBytes: bundle.utf8.count, coldMs: cold, javascript: .init(javascript),
+      modules: .init(stages.map(\.modules)), react: .init(stages.map(\.render)), settle: .init(stages.map(\.settle)),
+      commit: .init(stages.map(\.commit)), bridge: .init(stages.map(\.bridge)), retainsModules: retainsModules,
+      paint: .init(paint),
       readback: .init(readback), total: totals,
       withinBudget: Double(total.filter { $0 <= budget }.count) / Double(max(total.count, 1)),
       sustainableFPS: min(composition.fps, totals.p50 > 0 ? 1000 / totals.p50 : composition.fps),

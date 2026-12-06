@@ -3,11 +3,13 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import MotionCore
+import VideoToolbox
 
-/// Worker-confined decoders. Raster images have a bounded cache; videos retain only generators.
+/// Worker-confined decoders. Raster images have a bounded cache; videos retain only decoders.
 final class MediaDecoder {
   private let images = NSCache<NSString, RasterImage>()
   private var videos: [String: AVAssetImageGenerator] = [:]
+  private var readers: [String: SequentialVideoReader] = [:]
 
   init(stillImageCacheBytes: Int) {
     images.totalCostLimit = max(1, stillImageCacheBytes)
@@ -45,6 +47,9 @@ final class MediaDecoder {
   private func cgImage(_ source: String, time: Double?) throws -> CGImage? {
     if let time {
       guard time.isFinite, time >= 0 else { throw MotionError("Invalid video time") }
+      // Playback and export request nearby, mostly ascending times. Decoding forward avoids a
+      // keyframe seek per frame, which costs a whole GOP of decodes on long-GOP clips.
+      if let image = try sequentialImage(source, time: time) { return image }
       let generator: AVAssetImageGenerator
       if let existing = videos[source] { generator = existing } else {
         // Keep decoder resources bounded when a composition uses many different clips.
@@ -78,6 +83,125 @@ final class MediaDecoder {
       let image = CGImageSourceCreateImageAtIndex(decoder, 0, nil)
     else { throw MotionError("Cannot decode image: \(source.prefix(160))") }
     return image
+  }
+}
+
+extension MediaDecoder {
+  /// The sequential reader's frame at `time`, or nil to fall back to the exact-seek generator.
+  private func sequentialImage(_ source: String, time: Double) throws -> CGImage? {
+    let reader: SequentialVideoReader
+    if let existing = readers[source] { reader = existing } else {
+      // Each reader holds a decode session; a frame rarely shows more than a few clips at once.
+      if readers.count >= 6 { readers.removeAll() }
+      guard let created = SequentialVideoReader(url: try MediaSource.url(source)) else { return nil }
+      reader = created
+      readers[source] = created
+    }
+    switch reader.image(at: CMTime(seconds: time, preferredTimescale: 60000)) {
+    case .image(let image): return image
+    case .unsupported:
+      readers[source] = nil
+      return nil
+    case .unavailable: return nil
+    }
+  }
+}
+
+/// Decodes one video track forward with AVAssetReader and answers "the frame shown at time t"
+/// like a zero-tolerance AVAssetImageGenerator: the last sample whose presentation time is at or
+/// before t. Requests that move backwards or jump far ahead restart the reader near t.
+final class SequentialVideoReader {
+  enum Result {
+    case image(CGImage)
+    /// This request is outside what the reader can answer exactly (fall back once).
+    case unavailable
+    /// The track cannot be read sequentially (fall back permanently).
+    case unsupported
+  }
+
+  private let asset: AVURLAsset
+  private let track: AVAssetTrack
+  private let duration: CMTime
+  /// Forward gaps up to this long decode through instead of restarting at a keyframe.
+  private let forwardWindow = CMTime(seconds: 2, preferredTimescale: 600)
+  private var reader: AVAssetReader?
+  private var output: AVAssetReaderTrackOutput?
+  private var current: (time: CMTime, buffer: CVPixelBuffer)?
+  private var currentImage: CGImage?
+  private var lookahead: (time: CMTime, buffer: CVPixelBuffer)?
+  private var finished = false
+
+  init?(url: URL) {
+    let asset = AVURLAsset(url: url)
+    // Synchronous loading matches AVAssetImageGenerator's use on the render worker.
+    guard let track = asset.tracks(withMediaType: .video).first,
+      track.preferredTransform.isIdentity
+    else { return nil }
+    self.asset = asset
+    self.track = track
+    duration = asset.duration
+  }
+
+  func image(at requested: CMTime) -> Result {
+    guard requested.isValid, duration.isValid, CMTimeCompare(requested, duration) < 0 else { return .unavailable }
+    if let current, CMTimeCompare(current.time, requested) <= 0 {
+      // Within the window, keep reading forward from the current position.
+      if CMTimeCompare(requested, CMTimeAdd(current.time, forwardWindow)) > 0 { restart(at: requested) }
+    } else {
+      restart(at: requested)
+    }
+    guard reader != nil else { return .unsupported }
+    while !finished {
+      if lookahead == nil { lookahead = readSample() }
+      guard let next = lookahead else { break }
+      if CMTimeCompare(next.time, requested) > 0 { break }
+      current = next
+      currentImage = nil
+      lookahead = nil
+    }
+    if reader?.status == .failed { return .unsupported }
+    // A restart can begin just after t (edit lists, B-frame reordering); the generator answers those.
+    guard let current, CMTimeCompare(current.time, requested) <= 0 else { return .unavailable }
+    if let currentImage { return .image(currentImage) }
+    var image: CGImage?
+    guard VTCreateCGImageFromCVPixelBuffer(current.buffer, options: nil, imageOut: &image) == noErr,
+      let image
+    else { return .unsupported }
+    currentImage = image
+    return .image(image)
+  }
+
+  private func restart(at time: CMTime) {
+    reader?.cancelReading()
+    reader = nil
+    output = nil
+    current = nil
+    currentImage = nil
+    lookahead = nil
+    finished = false
+    guard let reader = try? AVAssetReader(asset: asset) else { return }
+    let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+      kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+    ])
+    output.alwaysCopiesSampleData = false
+    guard reader.canAdd(output) else { return }
+    reader.add(output)
+    // Start a little early so the sample displayed at `time` is delivered too.
+    let start = CMTimeMaximum(.zero, CMTimeSubtract(time, CMTime(seconds: 0.5, preferredTimescale: 600)))
+    reader.timeRange = CMTimeRange(start: start, end: .positiveInfinity)
+    guard reader.startReading() else { return }
+    self.reader = reader
+    self.output = output
+  }
+
+  private func readSample() -> (time: CMTime, buffer: CVPixelBuffer)? {
+    while let output, let sample = output.copyNextSampleBuffer() {
+      if let buffer = CMSampleBufferGetImageBuffer(sample) {
+        return (CMSampleBufferGetPresentationTimeStamp(sample), buffer)
+      }
+    }
+    finished = true
+    return nil
   }
 }
 

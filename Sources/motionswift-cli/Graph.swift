@@ -133,11 +133,46 @@ enum DeviceCommands {
       }
       frames = Array(parts[0]...parts[1])
     }
-    let report = try PreviewBudget.measure(
-      bundle: bundle, composition: composition, frames: frames, scale: arguments.scale, backend: arguments.backend)
+    if arguments.options["modules"] == "compare" {
+      try compareRetainedModules(bundle: bundle, composition: composition, frames: frames)
+      return
+    }
+    // staticFile() assets resolve against the project's public/ folder, as in previews.
+    let report = try MediaSource.withPublicDirectory(project.appendingPathComponent("public")) {
+      try PreviewBudget.measure(
+        bundle: bundle, composition: composition, frames: frames, scale: arguments.scale, backend: arguments.backend,
+        retainsModules: arguments.options["modules"] == "retain")
+    }
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
     print(String(bytes: try encoder.encode(report), encoding: .utf8) ?? "{}")
     FileHandle.standardError.write(Data((report.summary + "\n").utf8))
+  }
+
+  /// Checks whether a composition can retain module state in previews: renders `frames` with fresh
+  /// modules per sample, then with retained modules in a scrambled order, and reports differing trees.
+  static func compareRetainedModules(bundle: String, composition: Composition, frames: [Int]?) throws {
+    let numbers = frames ?? Array(0..<min(composition.durationInFrames, 60))
+    let fresh = try Runtime(bundle: bundle)
+    var expected: [Int: RenderNode] = [:]
+    for number in numbers { expected[number] = try fresh.frame(composition: composition, number: number) }
+    // Forward playback, then a scrub-like order that revisits frames after later ones.
+    let scrubOrder = numbers.enumerated().sorted {
+      ($0.offset * 7919) % numbers.count < ($1.offset * 7919) % numbers.count
+    }.map(\.element)
+    let scrambled = numbers + scrubOrder
+    let retained = try Runtime(bundle: bundle, retainsModules: true)
+    var mismatches: [Int] = []
+    for number in scrambled where try retained.frame(composition: composition, number: number) != expected[number] {
+      if !mismatches.contains(number) { mismatches.append(number) }
+    }
+    if mismatches.isEmpty {
+      print("Retained modules match fresh samples on \(numbers.count) frames (\(scrambled.count) retained samples).")
+    } else {
+      let firstMismatches = mismatches.prefix(10).map(String.init).joined(separator: ", ")
+      throw MotionError(
+        "Retained modules differ on \(mismatches.count) of \(numbers.count) frames, first: \(firstMismatches). "
+          + "Keep modules reset for this composition.")
+    }
   }
 }
