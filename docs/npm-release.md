@@ -12,6 +12,16 @@ apt-get install -y --no-install-recommends \
   ca-certificates libjavascriptcoregtk-4.1-0 libfontconfig1 libavdevice60 libcurl4t64 libxml2
 ```
 
+Both Ubuntu 24.04 candidates import `libjavascriptcoregtk-4.1.so.0` from the system and resolve Swift libraries from `$ORIGIN/lib`. The amd64 and arm64 package inspections found the same runtime libraries.
+
+| Component | Bundled shared libraries |
+| --- | --- |
+| Swift | `libswiftCore`, `libswiftGlibc`, `libswiftSynchronization`, `libswift_Builtin_float`, `libswift_Concurrency`, `libswift_RegexParser`, `libswift_StringProcessing` |
+| Foundation | `libFoundation`, `libFoundationEssentials`, `libFoundationInternationalization`, `libFoundationNetworking`, `lib_FoundationICU` |
+| Dispatch | `libswiftDispatch`, `libdispatch`, `libBlocksRuntime` |
+
+All entries above use the `.so` suffix. The first two Linux candidates both required glibc 2.38. Staging measures this again for each release.
+
 Pin the released CLI with `npm install --save-dev --save-exact @motionswift/cli@VERSION` and commit the package lock. An Ubuntu build job with those runtime packages can then run the following from the project root.
 
 ```sh
@@ -40,7 +50,7 @@ The GitHub-hosted publishing job repeats the digest and pin checks. An HTTP 404 
 
 ## Registry and signing setup
 
-The initial release needs write access to the `@motionswift` scope, including the two new Linux package names. For their first publication, set the repository's `NPM_TOKEN` Actions secret to a granular token authorized to create public packages in the scope. Only the final release job receives it. Configure GitHub Actions trusted publishing for **each of the four packages** with organization `rxtech-lab`, repository `MotionSwift`, and workflow `npm-publish.yml`. Verify those associations before removing the bootstrap token. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
+The initial release needs write access to the `@motionswift` scope, including the two new Linux package names. Make a granular token authorized to create public packages in the scope available to this repository through the organization or repository Actions secret `NPM_TOKEN`. Only the final release job receives it. Configure GitHub Actions trusted publishing for **each of the four packages** with organization `rxtech-lab`, repository `MotionSwift`, and workflow `npm-publish.yml`. Verify those associations before removing the bootstrap token. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
 
 The release creator uses `RELEASE_TOKEN` to generate downstream release events. The macOS release packaging job uses `BUILD_CERTIFICATE_BASE64`, `P12_PASSWORD`, and `SIGNING_CERTIFICATE_NAME` to sign the payload before packing.
 
