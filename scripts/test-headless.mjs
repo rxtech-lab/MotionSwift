@@ -1,7 +1,9 @@
 // Standalone acceptance harness. The consumer container gets this script, the fixtures and the archives.
 import assert from 'node:assert/strict';
 import {execFileSync, spawn} from 'node:child_process';
+import {once} from 'node:events';
 import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
+import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -16,9 +18,50 @@ const call = (...args) => execFileSync(command, [...cli, ...args], {cwd: project
 const raw = (file, format, args = []) => execFileSync(ffmpeg, ['-v', 'error', '-i', file, ...args,
   '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', format, 'pipe:1']);
 const streams = file => JSON.parse(execFileSync(ffprobe, ['-v', 'error', '-count_frames', '-show_streams', '-of', 'json', file])).streams;
-function pixel(bytes, x, y, frame = 0) {
-  const start = 3 * ((frame * 32 + y) * 96 + x);
+function pixel(bytes, width, x, y, channels = 3) {
+  const start = channels * (y * width + x);
   return [...bytes.subarray(start, start + 3)];
+}
+
+async function bindAndReleasePort(port) {
+  const listener = createServer().listen(port, '127.0.0.1');
+  await once(listener, 'listening');
+  const bound = listener.address().port;
+  const closed = once(listener, 'close');
+  listener.close();
+  await closed;
+  return bound;
+}
+
+async function checkGraphShutdown(root) {
+  const port = await bindAndReleasePort(0);
+  for (const signal of ['SIGHUP', 'SIGTERM', 'SIGINT']) {
+    const child = spawn(command, ['serve-graph', '--project', root, '--entry', 'src/index.tsx', '--port', String(port)],
+      {stdio: ['ignore', 'ignore', 'inherit']});
+    const exited = once(child, 'exit');
+    let watchdog;
+    try {
+      let healthy = false;
+      const deadline = Date.now() + 10000;
+      while (Date.now() < deadline && child.exitCode === null && child.signalCode === null) {
+        const response = await fetch(`http://127.0.0.1:${port}/health`,
+          {headers: {Connection: 'close'}, signal: AbortSignal.timeout(500)}).catch(() => undefined);
+        if (response?.status === 200 && await response.text() === 'ok') { healthy = true; break; }
+        await delay(50);
+      }
+      assert.ok(healthy, `serve-graph did not become healthy before testing ${signal}`);
+      watchdog = setTimeout(() => child.kill('SIGKILL'), 3000);
+      assert.ok(child.kill(signal));
+      const [code, received] = await exited;
+      assert.ok(received === signal || code === 0, `serve-graph shutdown after ${signal}: ${received ?? code}`);
+      await bindAndReleasePort(port);
+      console.log(`serve-graph exited on ${signal} and released its port`);
+    } finally {
+      clearTimeout(watchdog);
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      await exited;
+    }
+  }
 }
 
 async function failures(output, root) {
@@ -91,18 +134,21 @@ try {
   const frames = raw(movie, 'rgb24');
   assert.equal(frames.length, 3 * 96 * 32 * 3, `${process.arch} decoded ${frames.length} bytes`);
   for (let frame = 0; frame < 3; frame++) {
-    const samples = [16, 48, 80].map(x => pixel(frames, x, 16, frame));
+    const picture = frames.subarray(frame * 96 * 32 * 3);
+    const samples = [16, 48, 80].map(x => pixel(picture, 96, x, 16));
     assert.ok(samples.every((rgb, i) => rgb.every(v => i === frame ? v >= 235 : v <= 20)),
       `${process.arch} frame ${frame}: ${JSON.stringify(samples)}`);
   }
   if (mode === 'native') {
+    if (process.platform === 'darwin') await checkGraphShutdown(root);
     await failures(movie, root);
     const media = join(temp, 'media');
     cpSync(join(fixtures, 'media'), media, {recursive: true});
     call('render', '--project', media, 'Media', movie);
     const tracks = streams(movie);
     const video = tracks.find(t => t.codec_type === 'video');
-    assert.deepEqual([video.width, video.height, video.nb_read_frames, Number(video.duration)], [192, 96, '4', 0.5]);
+    assert.deepEqual([video.codec_name, video.pix_fmt, video.width, video.height, video.nb_read_frames, Number(video.duration)],
+      ['h264', 'yuv420p', 192, 96, '4', 0.5]);
     const audio = tracks.find(t => t.codec_type === 'audio');
     assert.equal(audio.codec_name, 'aac');
     assert.ok(Math.abs(Number(audio.duration) - 0.5) < 0.022);
@@ -113,20 +159,32 @@ try {
       const rms = Math.sqrt(sum / (6000 - 1024));
       assert.ok(f === 2 ? rms > 0.04 : rms < 0.003, `${process.arch} audio frame ${f}: RMS ${rms}`);
     }
+    const pictures = raw(movie, 'rgb24', ['-map', '0:v:0']);
+    const frameBytes = 192 * 96 * 3;
+    assert.equal(pictures.length, 4 * frameBytes, `${process.arch}: incomplete decoded Media video`);
     for (const f of [0, 2]) {
+      const picture = pictures.subarray(f * frameBytes, (f + 1) * frameBytes);
       const png = join(temp, 'still.png');
       call('still', '--project', media, 'Media', png, '--frame=' + f);
       const actual = raw(png, 'rgba');
       const expected = raw(join(media, 'reference', f + '.png'), 'rgba');
       assert.equal(actual.length, expected.length);
-      const sample = (x, y) => [...actual.subarray((y * 192 + x) * 4, (y * 192 + x) * 4 + 3)];
-      assert.deepEqual(sample(32, 48), f === 0 ? [0, 254, 0] : [0, 0, 252], 'Trimmed source frame');
-      assert.deepEqual(sample(96, 48), [127, 0, 0], 'Transparent red over black');
-      assert.deepEqual(sample(154, 46), [255, 255, 255], 'Supplied Ahem glyph');
-      assert.deepEqual(sample(162, 46), [0, 0, 0], 'Right glyph boundary');
+      for (const [label, x, y, color] of [
+        ['Trimmed source frame', 32, 48, f === 0 ? [0, 254, 0] : [0, 0, 252]],
+        ['Transparent red over black', 96, 48, [127, 0, 0]],
+        ['Supplied Ahem glyph', 154, 46, [255, 255, 255]],
+        ['Right glyph boundary', 162, 46, [0, 0, 0]],
+      ]) {
+        const sample = pixel(picture, 192, x, y);
+        // H.264 quantization and YUV-to-RGB conversion can shift the channels of these interior pixels.
+        assert.ok(sample.every((channel, i) => Math.abs(channel - color[i]) <= 12),
+          `${process.arch} MP4 frame ${f} ${label} (${x}, ${y}): expected ${color} ±12, got ${sample}`);
+        assert.deepEqual(pixel(actual, 192, x, y, 4), color, label);
+      }
       let changed = 0;
       for (let i = 0; i < actual.length; i += 4) if (actual.readUInt32LE(i) !== expected.readUInt32LE(i)) changed++;
       assert.ok(changed / (192 * 96) <= 0.003, `${process.arch} media frame ${f}: ${changed}/18432 pixels differ from macOS`);
+      console.log(`${process.platform}/${process.arch} Media frame ${f} passed MP4 pixel checks with ${changed}/18432 differing PNG pixels`);
     }
     rmSync(join(media, 'public/Ahem.ttf'));
     assert.throws(() => call('check', '--project', media), /Cannot load font 'Fixture Sans'.*Ahem.ttf/);

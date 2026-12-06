@@ -7,6 +7,21 @@ import Testing
 private let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
   .appendingPathComponent("headless")
 
+@Test func runtimeDecodesTextAndResponseBodiesAndValidatesBase64() throws {
+  let bundle = try Compiler().compile(project: fixtures.appendingPathComponent("web-globals"), entry: "src/index.tsx")
+  let runtime = try Runtime(bundle: bundle)
+  let composition = try #require(runtime.compositions().first)
+  let frame = try runtime.frame(composition: composition, number: 0)
+  let text = try #require(frame.children.first?.children.first?.text)
+  let results = try JSONDecoder().decode([String: String].self, from: Data(text.utf8))
+  #expect(results == [
+    "encoded": "65,195,169,240,159,140,141", "decoded": "Aé🌍", "malformed": "�",
+    "responseText": "Aé🌍", "responseJSON": "雪",
+    "base64": "AID/", "binary": "0,128,255",
+    "invalidAtob": "Invalid base64", "invalidBtoa": "btoa requires Latin-1 input",
+  ])
+}
+
 @Test func drawsShapeAndSuppliedGlyphInMemory() throws {
   let canvas = try Canvas(width: 64, height: 32)
   canvas.clear()

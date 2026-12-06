@@ -143,6 +143,14 @@ func run() throws {
   }
   #endif
   guard ["check", "list", "still", "render"].contains(command) else { throw MotionError("Unknown command: \(command)") }
+  let cancellationSignals = (command == "render" ? [SIGINT, SIGTERM, SIGHUP] : []).map { number in
+    signal(number, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+    source.setEventHandler { Subprocess.cancelAll() }
+    source.resume()
+    return source
+  }
+  defer { cancellationSignals.forEach { $0.cancel() } }
   let project = URL(fileURLWithPath: arguments.options["project"] ?? ".", isDirectory: true).standardizedFileURL
   let entry = try arguments.resolveEntry(for: command, in: project)
   let props = try arguments.inputProps()
@@ -341,13 +349,6 @@ func writeReport(
 
 // A dead ffmpeg must surface as a write error, not kill the process with SIGPIPE.
 signal(SIGPIPE, SIG_IGN)
-let cancellationSignals = [SIGINT, SIGTERM, SIGHUP].map { number in
-  signal(number, SIG_IGN)
-  let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
-  source.setEventHandler { Subprocess.cancelAll() }
-  source.resume()
-  return source
-}
 do { try run() } catch {
   let message = Subprocess.isCancelled ? "Render cancelled" : String(describing: error)
   FileHandle.standardError.write(Data((message + "\n").utf8))

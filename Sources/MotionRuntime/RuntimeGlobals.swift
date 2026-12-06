@@ -73,12 +73,12 @@ enum RuntimeGlobals {
       return encode(args[0] as? String ?? "")
     }
     context.install("__ms_decode") { args in
-      guard args.count == 1 else { return NSNull() }
-      return decode(args[0] as? [UInt8] ?? [])
+      guard args.count == 1, let numbers = args[0] as? [NSNumber] else { return NSNull() }
+      return decode(numbers.map(\.uint8Value))
     }
     context.install("__ms_base64") { args in
       guard args.count == 2 else { return NSNull() }
-      return base64(args[0] as? String ?? "", args[1] as? Bool ?? false) as Any
+      return base64(args[0] as? String ?? "", args[1] as? Bool ?? false) ?? NSNull()
     }
     context.install("__ms_fetch") { args in
       guard args.count == 4 else { return NSNull() }
