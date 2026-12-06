@@ -3,8 +3,8 @@ import PackageDescription
 import Foundation
 
 // Updated by release preparation after signing and packaging the native binary.
-let nativeReleaseTag = "v1.2.1"
-let nativeReleaseChecksum = "58636a97e2532d7a2314c3bf899e8776b03159b337bfcaf01a249af5d87b8847"
+let nativeReleaseTag = "v1.2.2"
+let nativeReleaseChecksum = "2252d0fa30d1b9c481b563c0aa12c65975168faf23a0cca1c4bb6503c1195b8d"
 let localNative = "native/MotionSwiftNative.xcframework"
 let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 let nativeReleaseURL = "https://github.com/rxtech-lab/MotionSwift/releases/download/\(nativeReleaseTag)/"
