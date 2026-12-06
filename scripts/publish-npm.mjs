@@ -1,5 +1,5 @@
 import {execFileSync} from 'node:child_process';
-import {join} from 'node:path';
+import {resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
 import {packages, verify} from './npm-archives.mjs';
@@ -41,7 +41,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const [mode, directory, version] = process.argv.slice(2);
   const digests = JSON.parse(process.env.EXPECTED_DIGESTS);
   await verify(directory, version, digests);
-  const publish = name => execFileSync('npm', ['publish', join(directory, `motionswift-${name}-${version}.tgz`),
+  // npm interprets "directory/archive.tgz" as a GitHub shorthand unless the path is absolute or dot-relative.
+  const publish = name => execFileSync('npm', ['publish', resolve(directory, `motionswift-${name}-${version}.tgz`),
     '--access', 'public', '--ignore-scripts', '--registry', registry, ...(version.includes('-') ? ['--tag', 'next'] : []),
     ...(mode === 'dry-run' ? ['--dry-run', '--force'] : [])], {stdio: 'inherit'});
   if (mode === 'release') await release(version, digests, publish);
