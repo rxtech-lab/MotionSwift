@@ -15,7 +15,7 @@ def stage(version, destination, products):
     payload = destination / "payload"
     notices = destination / "ThirdParty"
     payload.mkdir(parents=True)
-    notices.mkdir()
+    shutil.copytree(template / "ThirdParty", notices)
     renderer = payload / "motionswift"
     shutil.copy2(products / renderer.name, renderer)
     (payload / "VERSION").write_text(version + "\n")
@@ -57,8 +57,6 @@ def stage(version, destination, products):
 
     shutil.copy2(root / "LICENSE", destination)
     shutil.copy2(root / ".build/checkouts/yoga/LICENSE", notices / "Yoga-LICENSE")
-    skia = root / "native/target/aarch64-apple-darwin/release/build"
-    shutil.copy2(next(skia.glob("skia-bindings-*/out/skia/LICENSE_SKIA")), notices / "Skia-LICENSE")
     shutil.copy2(template / "README.md", destination)
     manifest = json.loads((template / "package.json").read_text())
     del manifest["private"]
