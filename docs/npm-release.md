@@ -46,7 +46,7 @@ To use a project font, include the file under `public/` and put an alias-to-path
 
 The Linux build jobs pass their tested executable and SwiftPM resources to the two packaging jobs. Each pack job records an immutable artifact ID and a SHA-512 digest of the actual npm archive. Three downstream installs verify all four digests and the launcher's exact pins, then install from an isolated registry. Fresh Linux runtime containers mount only the archives and standalone test harness. They inspect the binaries, resolve their shared libraries and decode the entire test movie with the installed tools. The maximum imported glibc symbol version across the ELF payload is recorded in each package's `motionswift.minimumGlibc` field.
 
-The GitHub-hosted publishing job repeats the digest and pin checks. An HTTP 404 permits publication and an existing version must have the same `dist.integrity`. After publishing the native packages it polls npm for all three verified versions before publishing the launcher, then confirms the launcher fingerprint. Prereleases use `next`. Use **Re-run failed jobs** to retry with the original archives during their 14-day retention period.
+The GitHub-hosted publishing job repeats the digest and pin checks. An HTTP 404 permits publication and an existing version must have the same `dist.integrity`. After publishing the native packages it polls npm for all three verified versions before publishing the launcher, then confirms the launcher fingerprint. Prereleases use `next`. Use **Re-run failed jobs** while the original artifacts are available. The repository's Actions retention setting controls when they expire.
 
 ## Registry and signing setup
 
