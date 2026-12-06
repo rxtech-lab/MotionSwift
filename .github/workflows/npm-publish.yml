@@ -1,0 +1,124 @@
+name: Publish npm CLI
+
+on:
+  push:
+  release:
+    types: [released]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 120
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Resolve npm version from the GitHub Release
+        id: version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::Expected a v-prefixed release version"; exit 1; }
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "VERSION=${tag#v}" >> "$GITHUB_ENV"
+          echo "NPM_STAGE=$RUNNER_TEMP/npm-cli-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/setup
+      - name: Build compiler and native renderer
+        run: make compiler native
+      - name: Import Developer ID certificate for the release
+        if: github.event_name == 'release'
+        uses: apple-actions/import-codesign-certs@v7
+        with:
+          p12-file-base64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          p12-password: ${{ secrets.P12_PASSWORD }}
+          keychain: npm-cli-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Stage and pack both npm packages
+        env:
+          SIGNING_CERTIFICATE_NAME: ${{ github.event_name == 'release' && secrets.SIGNING_CERTIFICATE_NAME || '' }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then test -n "$SIGNING_CERTIFICATE_NAME"; fi
+          bash scripts/package-npm.sh "$VERSION" "$NPM_STAGE"
+          mkdir -p "$NPM_STAGE/tarballs"
+          for package in cli-darwin-arm64 cli; do
+            npm pack "$NPM_STAGE/$package" --pack-destination "$NPM_STAGE/tarballs" --ignore-scripts --silent
+          done
+      - name: Render from the packed CLI in a clean consumer
+        run: |
+          bash scripts/test-npm-cli.sh "$NPM_STAGE/tarballs/motionswift-cli-$VERSION.tgz" \
+            "$NPM_STAGE/tarballs/motionswift-cli-darwin-arm64-$VERSION.tgz"
+      - name: Dry-run npm publish on push
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          for tgz in "$NPM_STAGE"/tarballs/*.tgz; do
+            # The dry run deliberately reuses the latest released version, which may already exist on npm.
+            npm publish "$tgz" --dry-run --force --access public --ignore-scripts --registry=https://registry.npmjs.org
+          done
+      - name: Upload verified tarballs for publishing
+        id: upload
+        if: github.event_name == 'release'
+        uses: actions/upload-artifact@v7
+        with:
+          name: npm-cli-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.NPM_STAGE }}/tarballs/*.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    if: github.event_name == 'release'
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.package.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact_id }}
+          path: tarballs
+          merge-multiple: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Publish native payload before the launcher
+        env:
+          # Optional for the initial publish. Both packages can then use npm trusted publishing.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          args=(--access public --ignore-scripts --registry=https://registry.npmjs.org)
+          if [[ "$VERSION" == *-* ]]; then args+=(--tag next); fi
+          for package in cli-darwin-arm64 cli; do
+            tgz="tarballs/motionswift-$package-$VERSION.tgz"
+            metadata="https://registry.npmjs.org/@motionswift%2f$package/$VERSION"
+            status=$(curl --silent --show-error --retry 3 --output metadata.json --write-out '%{http_code}' "$metadata")
+            case "$status" in
+              404) npm publish "$tgz" "${args[@]}" ;;
+              200)
+                # A rerun after a partial publish may reuse the exact artifact already in the registry.
+                expected="sha512-$(openssl dgst -sha512 -binary "$tgz" | openssl base64 -A)"
+                [[ "$(jq -er .dist.integrity metadata.json)" == "$expected" ]] || { echo "::error::$package@$VERSION already exists with different bytes"; exit 1; }
+                echo "@motionswift/$package@$VERSION is already published"
+                ;;
+              *) echo "::error::npm registry returned HTTP $status"; exit 1 ;;
+            esac
+          done

@@ -46,7 +46,7 @@ All test dependencies are installed in `tests/node_modules`. Production JS packa
 | `--concurrency=N\|auto` | `auto` (half the cores) | Frame-render worker threads for `render`. |
 | `--scale=N` | `1` | Output pixels per composition pixel, like Remotion's `scale`. Layout stays in CSS pixels. |
 
-Unknown flags, invalid frame ranges, unsupported codecs or backends, non-positive concurrency or scale, and unsupported runtime style values fail. A copied CLI needs `MOTIONSWIFT_HOME` pointing to this checkout and its installed test toolchain.
+Unknown flags, invalid frame ranges, unsupported codecs or backends, non-positive concurrency or scale, and unsupported runtime style values fail. The [npm CLI](../npm/cli/README.md) ships the SwiftPM resource bundles and media tools with the executable.
 
 ## What runs
 

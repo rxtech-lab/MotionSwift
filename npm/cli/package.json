@@ -1,0 +1,22 @@
+{
+  "name": "@motionswift/cli",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Render supported Remotion compositions natively on Apple Silicon Macs",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rxtech-lab/MotionSwift.git",
+    "directory": "npm/cli"
+  },
+  "bin": {
+    "motionswift": "bin/motionswift.cjs"
+  },
+  "files": ["bin"],
+  "optionalDependencies": {
+    "@motionswift/cli-darwin-arm64": "0.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@motionswift/cli-darwin-arm64",
+  "version": "0.0.0",
+  "private": true,
+  "description": "MotionSwift native renderer and media tools for Apple Silicon Macs",
+  "license": "SEE LICENSE IN LICENSE",
+  "os": ["darwin"],
+  "cpu": ["arm64"],
+  "files": ["payload", "ThirdParty"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/rxtech-lab/MotionSwift.git",
+    "directory": "npm/cli-darwin-arm64"
+  },
+  "publishConfig": {"access": "public"}
+}

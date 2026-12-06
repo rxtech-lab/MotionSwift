@@ -134,16 +134,16 @@ Users opt in with one line in `tsconfig.json`: `"extends": "@motionswift/tsconfi
 | `@motionswift/media-utils` | Audio/video metadata helpers backed by the native side. |
 | `@motionswift/tsconfig` | Preset: `jsx: react-jsx`, `module: esnext`, `moduleResolution: bundler`, `isolatedModules: true`, `strict: true`, the ES2022 target, and the JSX type augmentation. |
 | `@motionswift/eslint-plugin` | The `ms/*` lint rules ([compatibility.md](compatibility.md#lint-rules-jslint)). |
-| `@motionswift/cli` | A thin npm wrapper that downloads the platform's `motionswift` binary (the same pattern as `esbuild`), so `npx motionswift render|still|lint|check` works in any project and in CI. |
+| `@motionswift/cli` | A launcher with a matching Apple Silicon platform package. Use `npx @motionswift/cli render\|still\|list\|check` in the project. See the [npm CLI](../npm/cli/README.md). |
 
 Versioning: all packages are released together with the engine and share one version. The engine refuses to load a project whose `@motionswift/remotion` major version doesn't match.
 
 ## Compatibility checks in a project
 
 ```text
-npx motionswift check     # = native TypeScript --noEmit (our types) + eslint ms/* + resolve graph + allowlist
-npx motionswift still ... # compile (tsgo) + render one frame
-npx motionswift render ...
+npx @motionswift/cli check     # type-check and render frame zero of each composition
+npx @motionswift/cli still ... # compile and render one frame
+npx @motionswift/cli render ...
 ```
 
 `check` emits JSON diagnostics (`{rule, file, line, col, message, fix?}`) so an agent can repair code before rendering.
