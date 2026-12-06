@@ -103,20 +103,21 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - uses: ./.github/actions/setup
+      - name: Resolve main revision from the tested merge
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          main_sha=$(git rev-parse --verify 'HEAD^1')
+          echo "MAIN_SHA=$main_sha" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ env.MAIN_SHA }}
           path: .lyric-benchmark-main
           persist-credentials: false
       - name: Build both revisions for the lyric preview
-        env:
-          MAIN_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           base="$GITHUB_WORKSPACE/.lyric-benchmark-main"
           test "$(git -C "$base" rev-parse HEAD)" = "$MAIN_SHA"
-          test "$(git rev-parse HEAD^1)" = "$MAIN_SHA"
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           root="$(mktemp -d "$RUNNER_TEMP/lyric-benchmark.XXXXXX")"
           echo "LYRIC_BUILD_ROOT=$root" >> "$GITHUB_ENV"
           export PATH="$HOME/.cargo/bin:$PATH"
@@ -128,8 +129,6 @@ jobs:
               --package-path tests/perf/lyric-probe --scratch-path "$root/$revision"
           done
       - name: Compare lyric preview rendering on the same runner
-        env:
-          MAIN_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           node tests/perf/lyrics.mjs \
             "$LYRIC_BUILD_ROOT/main/release/lyric-preview-probe" \
