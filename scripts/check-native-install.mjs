@@ -28,11 +28,21 @@ for (const binary of [...binaries.slice(0, 3), ...tools, ...readdirSync(join(pay
     continue;
   }
   const fd = openSync(binary, 'r');
-  const header = Buffer.alloc(20);
-  try { assert.equal(readSync(fd, header), 20); } finally { closeSync(fd); }
-  assert.equal(header.toString('hex', 0, 4), '7f454c46', binary);
-  assert.equal(header[4], 2);
-  assert.equal(header.readUInt16LE(18), process.arch === 'arm64' ? 183 : 62, binary);
+  try {
+    const header = Buffer.alloc(64);
+    assert.equal(readSync(fd, header), header.length);
+    assert.equal(header.toString('hex', 0, 6), '7f454c460201', binary); // ELF64, little endian
+    assert.equal(header.readUInt16LE(18), process.arch === 'arm64' ? 183 : 62, binary);
+    const entrySize = header.readUInt16LE(54);
+    const count = header.readUInt16LE(56);
+    assert.ok(entrySize >= 56 && count > 0, binary);
+    const segments = Buffer.alloc(entrySize * count);
+    assert.equal(readSync(fd, segments, 0, segments.length, Number(header.readBigUInt64LE(32))), segments.length);
+    // Static Go helpers have no PT_DYNAMIC segment and no shared libraries for ldd to resolve.
+    let dynamic = false;
+    for (let i = 0; i < count; i++) if (segments.readUInt32LE(i * entrySize) === 2) dynamic = true;
+    if (!dynamic) continue;
+  } finally { closeSync(fd); }
   const result = spawnSync('ldd', [binary], {encoding: 'utf8'});
   const links = result.stdout + result.stderr;
   if (result.status !== 0) assert.match(links, /not a dynamic executable|statically linked/, binary);
