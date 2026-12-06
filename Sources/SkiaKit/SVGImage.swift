@@ -1,4 +1,6 @@
+#if os(macOS)
 import CoreText
+#endif
 import Foundation
 
 /// Skia's primitive SVG shaper does not apply CSS letter spacing or switch fonts

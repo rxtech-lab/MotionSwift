@@ -1,4 +1,6 @@
+#if canImport(CoreVideo)
 import CoreVideo
+#endif
 import Foundation
 import MotionCore
 import MotionEncode
@@ -75,6 +77,7 @@ private func verifyVideo(encoder: VideoEncoder) throws {
   }
 }
 
+#if canImport(CoreVideo)
 // Opt in on a host with an accessible hardware encoder; absence must not count as a pass.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOTIONSWIFT_TEST_HARDWARE"] == "1"))
 func hardwareEncoderProducesDecodableVideo() throws {
@@ -132,6 +135,8 @@ func sharedIOSurfaceFramesStayIndependentAndEncodeInOrder() throws {
     }
   }
 }
+
+#endif
 
 @Test func encoderRejectsInvalidDimensionsBeforeLaunchingFFmpeg() throws {
   #expect(throws: MotionError.self) {

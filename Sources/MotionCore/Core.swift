@@ -159,9 +159,49 @@ public struct RenderNode: Codable, Equatable, Sendable {
   }
 }
 
-#if os(macOS)
-/// Child processes are a macOS tool path only; iOS and iPadOS cannot spawn them.
+#if os(macOS) || os(Linux)
+/// Runs a tool on a desktop or server host.
 public enum Subprocess {
+  private static let lock = NSLock()
+  private struct Child {
+    let process: Process
+    let completed: DispatchGroup
+  }
+  nonisolated(unsafe) private static var children: [ObjectIdentifier: Child] = [:]
+  nonisolated(unsafe) private static var cancelled = false
+  package static var isCancelled: Bool { lock.withLock { cancelled } }
+
+  package static func start(_ process: Process) throws {
+    try lock.withLock {
+      guard !cancelled else { throw MotionError("Render cancelled") }
+      let completed = DispatchGroup()
+      completed.enter()
+      process.terminationHandler = { _ in completed.leave() }
+      do { try process.run() } catch {
+        completed.leave()
+        throw error
+      }
+      children[ObjectIdentifier(process)] = Child(process: process, completed: completed)
+    }
+  }
+
+  /// Join the registered child even if it exited before the caller finished draining its pipe.
+  /// This also works on Linux threads that do not run a Foundation run loop.
+  package static func wait(_ process: Process) {
+    let completed = lock.withLock { children[ObjectIdentifier(process)]?.completed }
+    completed?.wait()
+    lock.withLock { children[ObjectIdentifier(process)] = nil }
+  }
+
+  /// Called on a dispatch queue, outside the POSIX signal handler. Killing the child also
+  /// releases writers blocked in the encoder pipe and readers waiting for decoder output.
+  package static func cancelAll() {
+    lock.withLock {
+      cancelled = true
+      for child in children.values where child.process.isRunning { kill(child.process.processIdentifier, SIGKILL) }
+    }
+  }
+
   @discardableResult
   public static func run(_ executable: String, _ arguments: [String], directory: URL? = nil) throws
     -> Data {
@@ -172,9 +212,9 @@ public enum Subprocess {
     let output = Pipe()
     process.standardOutput = output
     // Inherit stderr so compiler/encoder errors remain visible and cannot fill a pipe.
-    try process.run()
+    try start(process)
     let data = output.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
+    wait(process)
     guard process.terminationStatus == 0 else {
       throw MotionError("\(executable) exited with status \(process.terminationStatus)")
     }

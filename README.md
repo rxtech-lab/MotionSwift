@@ -41,7 +41,7 @@ struct VideoPreview: View {
 
 ## Render
 
-From an existing Remotion project on Apple Silicon, use the npm CLI to render a supported composition:
+Use the npm CLI in an existing Remotion project on Apple Silicon or Ubuntu 24.04 (amd64 and arm64). Install the [Linux runtime packages](docs/npm-release.md#linux-build-jobs) on Ubuntu.
 
 ```sh
 npx @motionswift/cli render src/index.ts MyVideo out/video.mp4

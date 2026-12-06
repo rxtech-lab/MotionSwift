@@ -1,0 +1,47 @@
+name: Linux CLI
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Linux CLI (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            machine: x86_64
+            runner: blacksmith-8vcpu-ubuntu-2404
+          - arch: arm64
+            machine: aarch64
+            runner: blacksmith-8vcpu-ubuntu-2404-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify native runner and build Ubuntu image
+        env:
+          MACHINE: ${{ matrix.machine }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          test "$(uname -m)" = "$MACHINE"
+          test "$(dpkg --print-architecture)" = "$ARCH"
+          docker build --target build -t motionswift-build -f scripts/linux/Dockerfile scripts/linux
+      - name: Build, exercise and preserve the release CLI
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: docker run --rm -v "$PWD:/work" motionswift-build bash scripts/linux/check-build.sh "$ARCH"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-products-${{ matrix.arch }}-${{ github.sha }}
+          path: .build/linux-products/products.tar
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true

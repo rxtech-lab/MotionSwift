@@ -5,6 +5,7 @@ use skia_safe::{
 };
 use std::ffi::{c_char, c_void, CStr};
 extern "C" {
+    #[cfg(target_vendor = "apple")]
     fn msk_shader_borders(canvas: *const c_void);
     fn msk_rrect_mask(
         canvas: *const c_void,
@@ -74,6 +75,7 @@ pub struct Target {
     depth: usize,
     context: Option<gpu::DirectContext>,
     solid: Option<RuntimeEffect>,
+    #[cfg(target_vendor = "apple")]
     resolve: Option<RuntimeEffect>,
     byte_blend: Option<RuntimeEffect>,
 }
@@ -225,7 +227,7 @@ fn boxed(mut surface: Surface, context: Option<gpu::DirectContext>) -> *mut Targ
     } else {
         None
     };
-    Box::into_raw(Box::new(Target { surface, failed:false, effects_precision:false, backdrop_group:None, pending_clip:None, dither_origin:(0.,0.), layers: Vec::new(), depth: 0, context, solid, resolve:None, byte_blend:RuntimeEffect::make_for_blender("uniform float sourceQuantize;half4 main(half4 source,half4 destination){float4 src=float4(source);if(sourceQuantize>0.5)src=floor(src*255.0+0.5)/255.0;float4 dst=floor(float4(destination)*255.0+0.5)/255.0;return half4(floor((src+dst*(1.0-src.a))*255.0+0.5)/255.0);}",None).ok() }))
+    Box::into_raw(Box::new(Target { surface, failed:false, effects_precision:false, backdrop_group:None, pending_clip:None, dither_origin:(0.,0.), layers: Vec::new(), depth: 0, context, solid, #[cfg(target_vendor = "apple")] resolve:None, byte_blend:RuntimeEffect::make_for_blender("uniform float sourceQuantize;half4 main(half4 source,half4 destination){float4 src=float4(source);if(sourceQuantize>0.5)src=floor(src*255.0+0.5)/255.0;float4 dst=floor(float4(destination)*255.0+0.5)/255.0;return half4(floor((src+dst*(1.0-src.a))*255.0+0.5)/255.0);}",None).ok() }))
 }
 
 #[no_mangle]
@@ -239,6 +241,7 @@ pub extern "C" fn msk_create(width: i32, height: i32) -> *mut Target {
 }
 /// Creates a Metal-backed Ganesh surface. `device` and `queue` are borrowed
 /// `id<MTLDevice>` / `id<MTLCommandQueue>` pointers; Skia retains its own references.
+#[cfg(target_vendor = "apple")]
 #[no_mangle]
 pub unsafe extern "C" fn msk_create_gpu(
     width: i32,
@@ -847,6 +850,7 @@ pub unsafe extern "C" fn msk_read_rgba(s: *mut Target, dst: *mut u8, len: usize)
 /// Resolve the F16 render target into a caller-owned IOSurface-backed BGRA8 texture
 /// on the GPU. No pixel mapping/readback occurs. The caller retains the texture until
 /// this returns; GPU completion is synchronized before handing it to another framework.
+#[cfg(target_vendor = "apple")]
 #[no_mangle]
 pub unsafe extern "C" fn msk_copy_to_metal_texture(s: *mut Target, texture: *const c_void) -> bool {
     if s.is_null() || texture.is_null() {

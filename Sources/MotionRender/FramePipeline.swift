@@ -1,7 +1,9 @@
 import Foundation
 import MotionCore
 import MotionRuntime
+#if canImport(OSLog)
 import OSLog
+#endif
 import SkiaKit
 
 public typealias RenderBackend = Backend
@@ -11,7 +13,9 @@ public struct RenderedFrame: Sendable {
   public let index: Int
   public let frame: Int
   public let pixels: Data
-  public let videoFrame: MetalVideoFrame?
+  #if canImport(Metal)
+  public internal(set) var videoFrame: MetalVideoFrame?
+  #endif
   public let layout: [LayoutBox]
   public let media: [ActiveMedia]
   /// Evaluate + layout + paint + CPU readback or shared GPU resolve time.
@@ -43,6 +47,7 @@ public struct PipelineOptions: Sendable {
 /// nothing mutable is shared between workers. Frames are evaluated in fresh JS VMs, so
 /// output is independent of which worker renders a frame or in which order.
 public enum FramePipeline {
+  #if canImport(OSLog)
   private static let logger = Logger(subsystem: "app.rxlab.MotionSwift", category: "FramePipeline")
   private static var debugLogging: Bool {
     #if DEBUG
@@ -52,6 +57,8 @@ public enum FramePipeline {
     #endif
   }
 
+  #endif
+
   public static func run(
     bundle: String, composition: Composition, frames: [Int], props: String,
     options: PipelineOptions, consume: (RenderedFrame) throws -> Void
@@ -60,12 +67,17 @@ public enum FramePipeline {
     guard !options.sharedVideoFrames || options.backend == .gpu else {
       throw MotionError("Shared video frames require --backend=gpu")
     }
+    #if os(Linux)
+    guard options.backend == .cpu, !options.sharedVideoFrames else { throw MotionError("Linux rendering requires --backend=cpu") }
+    #endif
     let state = PipelineState(count: frames.count, window: options.window)
     let workers = min(options.workers, frames.count)
+    #if canImport(OSLog)
     if debugLogging {
       let configuration = "frames=\(frames.count) workers=\(workers) window=\(options.window) sharedVideo=\(options.sharedVideoFrames)"
       logger.notice("Pipeline start \(configuration, privacy: .public)")
     }
+    #endif
     let group = DispatchGroup()
     for _ in 0..<workers {
       group.enter()
@@ -83,7 +95,9 @@ public enum FramePipeline {
     defer {
       state.cancel()
       group.wait()
+      #if canImport(OSLog)
       if debugLogging { logger.notice("Pipeline stopped; all workers joined") }
+      #endif
     }
     for index in frames.indices {
       // The consumer may call AVFoundation/CoreVideo on a long-lived export thread.
@@ -94,10 +108,12 @@ public enum FramePipeline {
           state.fail(error)
           throw error
         }
+        #if canImport(OSLog)
         if debugLogging, (index + 1).isMultiple(of: 100) || index == frames.count - 1 {
           let snapshot = state.debugSnapshot()
           logger.notice("Consumed=\(index + 1) renderMs=\(frame.renderMs) \(snapshot, privacy: .public)")
         }
+        #endif
       }
     }
   }
@@ -118,13 +134,17 @@ public enum FramePipeline {
           let begin = DispatchTime.now().uptimeNanoseconds
           let tree = try runtime.frame(composition: composition, number: frames[index], props: props)
           let layout = try renderer.draw(tree, composition: composition)
+          #if canImport(Metal)
           let videoFrame = options.sharedVideoFrames ? try renderer.videoFrame() : nil
+          #endif
           let pixels = options.sharedVideoFrames ? Data() : try renderer.pixels()
           let elapsed = Double(DispatchTime.now().uptimeNanoseconds - begin) / 1_000_000
-          state.complete(
-            RenderedFrame(
-              index: index, frame: frames[index], pixels: pixels, videoFrame: videoFrame,
-              layout: layout, media: tree.activeMedia, renderMs: elapsed))
+          var frame = RenderedFrame(index: index, frame: frames[index], pixels: pixels, layout: layout,
+                                    media: tree.activeMedia, renderMs: elapsed)
+          #if canImport(Metal)
+          frame.videoFrame = videoFrame
+          #endif
+          state.complete(frame)
         }
       }
     } catch {
@@ -199,3 +219,8 @@ private final class PipelineState: @unchecked Sendable {
     return frame
   }
 }
+
+#if os(Linux)
+// ARC releases frame-local objects at the end of the scope. Linux has no Objective-C autorelease pool.
+func autoreleasepool<T>(_ body: () throws -> T) rethrows -> T { try body() }
+#endif

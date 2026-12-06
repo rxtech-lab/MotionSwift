@@ -191,6 +191,7 @@ extern "C" void msk_rrect_mask(void* ptr,float left,float top,float right,float 
 // Skia 0.99 assumes every macOS Metal device supports border samplers, including
 // virtual devices that reject them. Disable that capability before recording draws;
 // Ganesh then implements decal edges in its texture shaders on the same GPU.
+#ifdef __APPLE__
 #include "src/gpu/ganesh/GrRecordingContextPriv.h"
 #include "src/gpu/ganesh/GrCaps.h"
 void disableBorderSamplers(GrCaps&);
@@ -206,3 +207,4 @@ extern "C" void msk_shader_borders(const void* raw) {
         disableBorderSamplers(*const_cast<GrCaps*>(context->priv().caps()));
     }
 }
+#endif

@@ -1,0 +1,28 @@
+{
+  "name": "@motionswift/cli-linux-x64",
+  "version": "0.0.0",
+  "private": true,
+  "description": "MotionSwift headless renderer for glibc Linux x64",
+  "license": "SEE LICENSE IN LICENSE",
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "payload",
+    "ThirdParty"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/rxtech-lab/MotionSwift.git",
+    "directory": "npm/cli-linux-x64"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "libc": [
+    "glibc"
+  ]
+}

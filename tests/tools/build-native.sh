@@ -3,6 +3,9 @@
 # target SwiftPM and Xcode link. `--ios` adds iOS device (arm64) and simulator (arm64) slices.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+if [[ $(uname -s) == Linux ]]; then
+  exec cargo build --release --locked --manifest-path native/Cargo.toml
+fi
 export IPHONEOS_DEPLOYMENT_TARGET=17.0 MACOSX_DEPLOYMENT_TARGET=14.0
 targets=(aarch64-apple-darwin)
 if [ "${1:-}" = "--ios" ]; then targets+=(aarch64-apple-ios aarch64-apple-ios-sim); fi

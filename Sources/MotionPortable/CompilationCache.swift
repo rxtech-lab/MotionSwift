@@ -1,10 +1,10 @@
-import CryptoKit
 import Foundation
+import MotionCore
 
 /// Content identities use SHA-256, never timestamps or Swift's randomized Hasher.
 public enum CompilerContent {
   public static func hash(_ data: Data) -> String {
-    SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    ContentDigest.sha256(data)
   }
 
   public static func key<T: Encodable>(_ value: T) throws -> String {

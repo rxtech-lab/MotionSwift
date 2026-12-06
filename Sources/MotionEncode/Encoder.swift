@@ -13,15 +13,23 @@ public enum VideoEncoder: String, Sendable {
   }
 }
 
-#if os(macOS)
+#if os(macOS) || os(Linux)
+#if os(Linux)
+import Glibc
+#else
 import Darwin
+#endif
 
 /// Streams unpremultiplied RGBA8888 frames into ffmpeg through a pipe, so rendered
 /// frames never round-trip through PNG files. Write frames in presentation order.
 /// Hardware encoding still reads CPU pixels; this is not a zero-copy Metal encoder.
 public final class VideoStream {
   private let process = Process()
+  #if os(Linux)
+  private let input: EncoderSocket
+  #else
   private let input = Pipe()
+  #endif
   private let frameBytes: Int
   private let output: URL
   public private(set) var framesWritten = 0
@@ -42,6 +50,10 @@ public final class VideoStream {
     ] + settings.arguments + [
       "-pix_fmt", settings.pixelFormat.rawValue, output.path,
     ]
+    #if os(Linux)
+    input = try EncoderSocket()
+    process.standardInput = input.reader
+    #else
     process.standardInput = input
     // Keep a failed child local to this stream, without changing the host app's
     // process-wide SIGPIPE handler. FileHandle can then throw EPIPE on writes.
@@ -49,7 +61,11 @@ public final class VideoStream {
       throw MotionError("Cannot configure ffmpeg input pipe: \(String(cString: strerror(errno)))")
     }
     // Inherit stderr so encoder errors stay visible and cannot fill a pipe.
-    try process.run()
+    #endif
+    try Subprocess.start(process)
+    #if os(Linux)
+    try? input.reader.close()
+    #endif
   }
 
   public func write(_ frame: Data) throws {
@@ -57,7 +73,11 @@ public final class VideoStream {
       throw MotionError("Frame is \(frame.count) bytes; expected \(frameBytes)")
     }
     do {
+      #if os(Linux)
+      try input.write(frame)
+      #else
       try input.fileHandleForWriting.write(contentsOf: frame)
+      #endif
     } catch {
       throw MotionError("ffmpeg stopped accepting frames: \(error)")
     }
@@ -67,7 +87,7 @@ public final class VideoStream {
   /// Closes the pipe and waits for ffmpeg to finish the file.
   public func finish() throws {
     try? input.fileHandleForWriting.close()
-    process.waitUntilExit()
+    Subprocess.wait(process)
     guard process.terminationStatus == 0 else {
       throw MotionError("ffmpeg exited with status \(process.terminationStatus)")
     }
@@ -77,14 +97,14 @@ public final class VideoStream {
   /// Stops ffmpeg without producing a valid file (used when rendering fails).
   public func cancel() {
     try? input.fileHandleForWriting.close()
-    if process.isRunning { process.terminate() }
-    process.waitUntilExit()
+    if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+    Subprocess.wait(process)
     try? FileManager.default.removeItem(at: output)
   }
 }
 #endif
 
-#if os(macOS)
+#if os(macOS) || os(Linux)
 extension VideoStream {
   /// A real one-frame encode detects missing ffmpeg codecs and inaccessible hardware
   /// before the renderer starts. The requested encoder is never substituted.

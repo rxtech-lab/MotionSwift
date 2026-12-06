@@ -1,7 +1,9 @@
 import CSkia
-import CoreVideo
 import Foundation
+#if canImport(Metal)
+import CoreVideo
 import Metal
+#endif
 import MotionCore
 
 /// Where Skia rasterises. Both backends use the same drawing calls and produce
@@ -22,9 +24,11 @@ public final class Canvas {
   public let height: Int
   public let backend: Backend
   // Kept alive for the surface's lifetime; Skia also retains them.
+  #if canImport(Metal)
   private let device: (any MTLDevice)?
   private let queue: (any MTLCommandQueue)?
   private var videoPool: MetalVideoPool?
+  #endif
 
   public init(width: Int, height: Int, backend: Backend = .cpu) throws {
     self.width = width
@@ -34,13 +38,16 @@ public final class Canvas {
     let pixelsHigh = Int32(clamping: height)
     switch backend {
     case .cpu:
+      #if canImport(Metal)
       device = nil
       queue = nil
+      #endif
       guard let handle = msk_create(pixelsWide, pixelsHigh) else {
         throw MotionError("Cannot allocate Skia raster surface")
       }
       surface = handle
     case .gpu:
+      #if canImport(Metal)
       guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
         throw MotionError("No Metal device available for --backend=gpu")
       }
@@ -51,6 +58,9 @@ public final class Canvas {
         Unmanaged.passUnretained(queue as AnyObject).toOpaque())
       guard let handle else { throw MotionError("Cannot allocate Skia Metal surface") }
       surface = handle
+      #else
+      throw MotionError("Linux rendering requires --backend=cpu")
+      #endif
     }
   }
 
@@ -163,6 +173,7 @@ public final class Canvas {
     return data
   }
 
+  #if canImport(Metal)
   /// GPU-only F16 -> BGRA8 resolve into an IOSurface shared with VideoToolbox.
   /// Synchronizes GPU completion without reading or mapping pixel bytes on the CPU.
   public func videoFrame() throws -> MetalVideoFrame {
@@ -175,6 +186,8 @@ public final class Canvas {
     else { throw MotionError("Cannot resolve Metal frame into IOSurface") }
     return frame
   }
+
+  #endif
 
   public func writePNG(to url: URL) throws {
     guard msk_png(surface, url.path) else { throw MotionError("Cannot write PNG: \(url.path)") }

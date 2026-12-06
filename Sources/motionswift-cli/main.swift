@@ -5,8 +5,6 @@ import MotionEncode
 import MotionRender
 import MotionRuntime
 
-nonisolated(unsafe) private var interrupted: Int32 = 0
-
 struct Arguments {
   var options: [String: String] = [:]
   var positional: [String] = []
@@ -49,6 +47,10 @@ struct Arguments {
     if let value = options["encoder"], VideoEncoder(rawValue: value) == nil {
       throw MotionError("--encoder must be software, videotoolbox, or videotoolbox-shared")
     }
+    #if os(Linux)
+    guard backend == .cpu else { throw MotionError("Linux rendering requires --backend=cpu") }
+    guard encoder == .software else { throw MotionError("Linux encoding requires --encoder=software") }
+    #endif
     if options["encoder"] == "videotoolbox-shared", backend != .gpu {
       throw MotionError("--encoder=videotoolbox-shared requires --backend=gpu")
     }
@@ -78,6 +80,10 @@ struct Arguments {
   var backend: RenderBackend { options["backend"].flatMap(RenderBackend.init) ?? .cpu }
   var encoder: VideoEncoder {
     options["encoder"].flatMap(VideoEncoder.init) ?? .software
+  }
+  var step: Int { Int(options["frame-step"] ?? "1")! }
+  func segments(_ composition: Composition) throws -> [[Int]] {
+    try FrameSelection.segments(options["segments"] ?? options["frames"], duration: composition.durationInFrames, step: step)
   }
   var scale: Double { options["scale"].flatMap(Double.init) ?? 1 }
   /// Render workers. `auto` (the default) uses half the cores, leaving the rest for
@@ -112,27 +118,39 @@ func run() throws {
       motionswift render [entry] <composition> [out.mp4] --codec=h264|hevc|prores|prores4444
       The project defaults to the current directory. Use --project <dir> or --entry <file> to override discovery.
       Output defaults to out/<composition>.<extension>.
-      motionswift graph --project <dir> --entry <file> <out.msgraph> [--compiler=tsgo|portable --stamp=true]
-      motionswift serve-graph --project <dir> --entry <file> [--port=4317 --host=127.0.0.1]
-      motionswift budget --project <dir> --entry <file> <composition>
-        [--frames=a-b --scale=N --compiler=portable|tsgo --modules=reset|retain|compare]
       Options: --frames=a-b --props=<JSON object or file> --report-json=file --dump-layout=file
                --backend=cpu|gpu (Skia raster or Skia Metal) --concurrency=N|auto --scale=N
                --encoder=software|videotoolbox|videotoolbox-shared (default: software)
                --quality=N --pixel-format=yuv420p|yuv422p10le|yuva444p10le
                --frame-step=N (output fps = source fps / N) --segments=a-b,c-d (ordered inclusive ranges)
       """)
+    #if os(macOS)
+    print("""
+      motionswift graph --project <dir> --entry <file> <out.msgraph> [--compiler=tsgo|portable --stamp=true]
+      motionswift serve-graph --project <dir> --entry <file> [--port=4317 --host=127.0.0.1]
+      motionswift budget --project <dir> --entry <file> <composition>
+        [--frames=a-b --scale=N --compiler=portable|tsgo --modules=reset|retain|compare]
+      """)
+    #endif
     return
   }
   let command = input[0]
-  guard ["check", "list", "still", "render"].contains(command) || DeviceCommands.names.contains(command) else {
-    throw MotionError("Unknown command: \(command)")
-  }
   var arguments = try Arguments(Array(input.dropFirst()))
+  #if os(macOS)
   if DeviceCommands.names.contains(command) {
     try DeviceCommands.run(command, arguments)
     return
   }
+  #endif
+  guard ["check", "list", "still", "render"].contains(command) else { throw MotionError("Unknown command: \(command)") }
+  let cancellationSignals = (command == "render" ? [SIGINT, SIGTERM, SIGHUP] : []).map { number in
+    signal(number, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+    source.setEventHandler { Subprocess.cancelAll() }
+    source.resume()
+    return source
+  }
+  defer { cancellationSignals.forEach { $0.cancel() } }
   let project = URL(fileURLWithPath: arguments.options["project"] ?? ".", isDirectory: true).standardizedFileURL
   let entry = try arguments.resolveEntry(for: command, in: project)
   let props = try arguments.inputProps()
@@ -196,16 +214,6 @@ func render(
   try FileManager.default.createDirectory(
     at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
   let startupMs = Date().timeIntervalSince(startup) * 1000
-  let step = Int(arguments.options["frame-step"] ?? "1")!
-  let segments = try FrameSelection.segments(arguments.options["segments"] ?? arguments.options["frames"],
-                                              duration: composition.durationInFrames, step: step)
-  let frames: [Int]
-  if command == "still" {
-    guard let frame = Int(arguments.options["frame"] ?? "0"), frame >= 0, frame < composition.durationInFrames else {
-      throw MotionError("Invalid --frame")
-    }
-    frames = [frame]
-  } else { frames = segments.flatMap { $0 } }
   let options = PipelineOptions(
     workers: arguments.concurrency, backend: arguments.backend, scale: arguments.scale,
     sharedVideoFrames: arguments.encoder == .sharedSurface)
@@ -214,7 +222,11 @@ func render(
   var stages: [String: JSONValue] = [:]
   if command == "still" {
     let begin = Date()
-    let node = try runtime.frame(composition: composition, number: frames[0], props: props)
+    if arguments.options["segments"] != nil || arguments.options["frames"] != nil { _ = try arguments.segments(composition) }
+    guard let frame = Int(arguments.options["frame"] ?? "0"), (0..<composition.durationInFrames).contains(frame) else {
+      throw MotionError("Invalid --frame")
+    }
+    let node = try runtime.frame(composition: composition, number: frame, props: props)
     let layout = try Renderer(
       width: composition.width, height: composition.height, scale: options.scale,
       backend: options.backend
@@ -222,63 +234,7 @@ func render(
     if let path = arguments.options["dump-layout"] { try writeJSON(layout, to: path) }
     timings.append(Date().timeIntervalSince(begin) * 1000)
   } else {
-    let size = try Renderer.pixelSize(
-      width: composition.width, height: composition.height, scale: options.scale)
-    let settings = try arguments.encodingOptions
-    let fps = composition.fps / Double(step)
-    try settings.validate(width: size.width, height: size.height, fps: fps, output: output)
-    let preflight = Date()
-    let transaction = try SegmentOutput(output: output)
-    if arguments.encoder == .sharedSurface {
-      try SharedVideoStream.checkAvailability(output: transaction.directory.appendingPathComponent("probe." + settings.fileExtension),
-                                       width: size.width, height: size.height, fps: fps, options: settings)
-    } else {
-      try VideoStream.checkAvailability(options: settings, width: size.width, height: size.height, fps: fps)
-    }
-    stages["availabilityMs"] = .number(Date().timeIntervalSince(preflight) * 1000)
-    var writeMs = 0.0
-    var finishMs = 0.0
-    let audioDirectory = transaction.directory.appendingPathComponent("audio")
-    try FileManager.default.createDirectory(at: audioDirectory, withIntermediateDirectories: true)
-    let audio = AudioMix(directory: audioDirectory, fps: fps)
-    for (index, segment) in segments.enumerated() {
-      guard interrupted == 0 else { throw MotionError("Render cancelled") }
-      let target = transaction.segment(index)
-      let shared = arguments.encoder == .sharedSurface
-        ? try SharedVideoStream(output: target, width: size.width, height: size.height, fps: fps, options: settings) : nil
-      let stream = arguments.encoder == .sharedSurface ? nil : try VideoStream(
-        output: target, width: size.width, height: size.height, fps: fps, options: settings)
-      do {
-        try FramePipeline.run(bundle: bundle, composition: composition, frames: segment, props: props, options: options) { frame in
-          guard interrupted == 0 else { throw MotionError("Render cancelled") }
-          let begin = Date()
-          if let shared, let videoFrame = frame.videoFrame {
-            try shared.write(videoFrame.pixelBuffer)
-          } else if let stream {
-            try stream.write(frame.pixels)
-          } else { throw MotionError("Missing shared video frame") }
-          try audio.append(frame.media)
-          writeMs += Date().timeIntervalSince(begin) * 1000
-          if let path = arguments.options["dump-layout"] { try writeJSON(frame.layout, to: path) }
-          timings.append(frame.renderMs)
-        }
-        let begin = Date()
-        try stream?.finish()
-        try shared?.finish()
-        finishMs += Date().timeIntervalSince(begin) * 1000
-      } catch { stream?.cancel(); shared?.cancel(); throw error }
-    }
-    let concat = Date()
-    try transaction.publish(count: segments.count, beforePublish: { try audio.mux(video: $0) }, cancelled: { interrupted != 0 })
-    stages["concatAndPublishMs"] = .number(Date().timeIntervalSince(concat) * 1000)
-    stages["encodeWriteMs"] = .number(writeMs)
-    stages["encodeFinishMs"] = .number(finishMs)
-    stages["segments"] = .number(Double(segments.count))
-    stages["outputFps"] = .number(fps)
-    stages["codec"] = .string(settings.codec.rawValue)
-    stages["pixelFormat"] = .string(settings.pixelFormat.rawValue)
-    stages["quality"] = .number(settings.quality)
-    stages["frameStep"] = .number(Double(step))
+    (timings, stages) = try exportVideo(arguments, composition, bundle, props, options, output)
   }
 
   if let path = arguments.options["report-json"] {
@@ -286,6 +242,87 @@ func render(
       to: path, timings: timings, startupMs: startupMs, totalMs: Date().timeIntervalSince(renderStart) * 1000,
       options: options, encoder: command == "render" ? try arguments.encodingOptions.label : "png", extraStages: stages)
   }
+}
+
+private func exportVideo(
+  _ arguments: Arguments, _ composition: Composition, _ bundle: String, _ props: String, _ options: PipelineOptions, _ output: URL
+) throws -> ([Double], [String: JSONValue]) {
+  var timings: [Double] = []
+  var stages: [String: JSONValue] = [:]
+  let size = try Renderer.pixelSize(width: composition.width, height: composition.height, scale: options.scale)
+  let step = arguments.step
+  let segments = try arguments.segments(composition)
+  let settings = try arguments.encodingOptions
+  let fps = composition.fps / Double(step)
+  try settings.validate(width: size.width, height: size.height, fps: fps, output: output)
+  let preflight = Date()
+  let transaction = try SegmentOutput(output: output)
+  #if canImport(VideoToolbox)
+  if arguments.encoder == .sharedSurface {
+    try SharedVideoStream.checkAvailability(output: transaction.directory.appendingPathComponent("probe." + settings.fileExtension),
+                                     width: size.width, height: size.height, fps: fps, options: settings)
+  }
+  #endif
+  if arguments.encoder != .sharedSurface {
+    try VideoStream.checkAvailability(options: settings, width: size.width, height: size.height, fps: fps)
+  }
+  stages["availabilityMs"] = .number(Date().timeIntervalSince(preflight) * 1000)
+  var writeMs = 0.0
+  var finishMs = 0.0
+  let audioDirectory = transaction.directory.appendingPathComponent("audio")
+  try FileManager.default.createDirectory(at: audioDirectory, withIntermediateDirectories: true)
+  let audio = AudioMix(directory: audioDirectory, fps: fps)
+  for (index, segment) in segments.enumerated() {
+    guard !Subprocess.isCancelled else { throw MotionError("Render cancelled") }
+    let target = transaction.segment(index)
+    #if canImport(VideoToolbox)
+    let shared = arguments.encoder == .sharedSurface
+      ? try SharedVideoStream(output: target, width: size.width, height: size.height, fps: fps, options: settings) : nil
+    #endif
+    let stream = arguments.encoder == .sharedSurface ? nil : try VideoStream(
+      output: target, width: size.width, height: size.height, fps: fps, options: settings)
+    do {
+      try FramePipeline.run(bundle: bundle, composition: composition, frames: segment, props: props, options: options) { frame in
+        guard !Subprocess.isCancelled else { throw MotionError("Render cancelled") }
+        let begin = Date()
+        #if canImport(VideoToolbox)
+        if let shared {
+          guard let videoFrame = frame.videoFrame else { throw MotionError("Missing shared video frame") }
+          try shared.write(videoFrame.pixelBuffer)
+        }
+        #endif
+        try stream?.write(frame.pixels)
+        try audio.append(frame.media)
+        writeMs += Date().timeIntervalSince(begin) * 1000
+        if let path = arguments.options["dump-layout"] { try writeJSON(frame.layout, to: path) }
+        timings.append(frame.renderMs)
+      }
+      let begin = Date()
+      try stream?.finish()
+      #if canImport(VideoToolbox)
+      try shared?.finish()
+      #endif
+      finishMs += Date().timeIntervalSince(begin) * 1000
+    } catch {
+      stream?.cancel()
+      #if canImport(VideoToolbox)
+      shared?.cancel()
+      #endif
+      throw error
+    }
+  }
+  let concat = Date()
+  try transaction.publish(count: segments.count, beforePublish: { try audio.mux(video: $0) }, cancelled: { Subprocess.isCancelled })
+  stages["concatAndPublishMs"] = .number(Date().timeIntervalSince(concat) * 1000)
+  stages["encodeWriteMs"] = .number(writeMs)
+  stages["encodeFinishMs"] = .number(finishMs)
+  stages["segments"] = .number(Double(segments.count))
+  stages["outputFps"] = .number(fps)
+  stages["codec"] = .string(settings.codec.rawValue)
+  stages["pixelFormat"] = .string(settings.pixelFormat.rawValue)
+  stages["quality"] = .number(settings.quality)
+  stages["frameStep"] = .number(Double(step))
+  return (timings, stages)
 }
 
 func writeReport(
@@ -312,9 +349,8 @@ func writeReport(
 
 // A dead ffmpeg must surface as a write error, not kill the process with SIGPIPE.
 signal(SIGPIPE, SIG_IGN)
-signal(SIGINT) { _ in interrupted = 1 }
-signal(SIGTERM) { _ in interrupted = 1 }
 do { try run() } catch {
-  FileHandle.standardError.write(Data("\(error)\n".utf8))
+  let message = Subprocess.isCancelled ? "Render cancelled" : String(describing: error)
+  FileHandle.standardError.write(Data((message + "\n").utf8))
   exit(1)
 }

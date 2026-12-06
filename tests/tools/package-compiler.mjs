@@ -12,9 +12,9 @@ const deps = path.join(repo, 'tests/node_modules');
 const require = createRequire(path.join(repo, 'tests/package.json'));
 const versions = {typescript: '7.0.2', esbuild: '0.28.1'};
 fs.mkdirSync(path.join(output, 'Toolchains'), {recursive: true});
-for (const arch of ['arm64', 'x64']) {
+for (const arch of process.platform === 'darwin' ? ['arm64', 'x64'] : [process.arch]) {
   for (const [name, version] of Object.entries(versions)) {
-    const pkg = name === 'typescript' ? `@typescript/typescript-darwin-${arch}` : `@esbuild/darwin-${arch}`;
+    const pkg = name === 'typescript' ? `@typescript/typescript-${process.platform}-${arch}` : `@esbuild/${process.platform}-${arch}`;
     const archive = `${pkg.replace('@', '').replace('/', '-')}-${version}.tgz`;
     // A local archive cache is useful when updating the resources offline.
     const cached = process.env.MOTIONSWIFT_ARCHIVE_CACHE;
@@ -32,7 +32,7 @@ for (const name of ['react', 'react-reconciler', 'scheduler', '@types/react', '@
 }
 fs.cpSync(path.join(repo, 'js/remotion-shim'), path.join(output, 'Vendor/shim'), {recursive: true});
 const entry = path.join(repo, 'js/compiler/inspect.mjs');
-execFileSync(require.resolve(`@esbuild/darwin-${process.arch}/bin/esbuild`), [entry, '--bundle', `--alias:@babel/parser=${require.resolve('@babel/parser')}`, '--format=iife', '--global-name=MotionInspector', '--minify', `--outfile=${path.join(output, 'inspect.js')}`]);
+execFileSync(require.resolve(`@esbuild/${process.platform}-${process.arch}/bin/esbuild`), [entry, '--bundle', `--alias:@babel/parser=${require.resolve('@babel/parser')}`, '--format=iife', '--global-name=MotionInspector', '--minify', `--outfile=${path.join(output, 'inspect.js')}`]);
 fs.copyFileSync(path.join(deps, '@babel/parser/LICENSE'), path.join(output, 'PARSER-LICENSE.txt'));
 fs.copyFileSync(path.join(deps, 'esbuild/LICENSE.md'), path.join(output, 'ESBUILD-LICENSE.txt'));
 fs.writeFileSync(path.join(output, 'versions.json'), JSON.stringify(versions, null, 2) + '\n');

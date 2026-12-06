@@ -9,7 +9,9 @@ enum CSSTransform {
   static func multiply(_ lhs: [Double], _ rhs: [Double]) -> [Double] {
     (0..<16).map { index in
       let row = index / 4, column = index % 4
-      return (0..<4).reduce(0) { $0 + lhs[row * 4 + $1] * rhs[$1 * 4 + column] }
+      var sum = 0.0
+      for term in 0..<4 { sum += lhs[row * 4 + term] * rhs[term * 4 + column] }
+      return sum
     }
   }
 

@@ -7,8 +7,12 @@ license = "MIT"
 [lib]
 crate-type = ["staticlib"]
 
-[dependencies]
+[target.'cfg(target_vendor = "apple")'.dependencies]
 skia-safe = { version = "=0.99.0", features = ["metal", "textlayout", "svg", "webp"] }
+
+# The upstream headless SVG/text binary is built with Vulkan support. Linux only creates raster surfaces.
+[target.'cfg(target_os = "linux")'.dependencies]
+skia-safe = { version = "=0.99.0", features = ["vulkan", "textlayout", "svg", "webp"] }
 
 [build-dependencies]
 cc = "1"

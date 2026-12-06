@@ -12,5 +12,5 @@ copyFileSync(new URL('../LICENSE', import.meta.url), join(destination, 'LICENSE'
 const manifest = JSON.parse(readFileSync(new URL('package.json', source)));
 delete manifest.private;
 manifest.version = version;
-manifest.optionalDependencies['@motionswift/cli-darwin-arm64'] = version;
+for (const name of Object.keys(manifest.optionalDependencies)) manifest.optionalDependencies[name] = version;
 writeFileSync(join(destination, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');

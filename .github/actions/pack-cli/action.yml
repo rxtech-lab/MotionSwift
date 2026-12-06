@@ -1,0 +1,37 @@
+name: Pack CLI archive
+description: Pack one staged package and expose its archive digest and immutable artifact ID
+inputs:
+  directory:
+    required: true
+    description: Staged npm package directory
+  name:
+    required: true
+    description: Archive artifact name
+outputs:
+  artifact_id:
+    value: ${{ steps.upload.outputs.artifact-id }}
+    description: Workflow artifact ID
+  digest:
+    value: ${{ steps.pack.outputs.digest }}
+    description: npm SHA-512 integrity of the tgz
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      id: pack
+      env:
+        PACKAGE_DIR: ${{ inputs.directory }}
+      run: |
+        out=$(mktemp -d)
+        name=$(npm pack "$PACKAGE_DIR" --pack-destination "$out" --ignore-scripts --silent)
+        tgz="$out/$name"
+        test -f "$tgz"
+        echo "archive=$tgz" >> "$GITHUB_OUTPUT"
+        echo "digest=$(node scripts/npm-archives.mjs digest "$tgz")" >> "$GITHUB_OUTPUT"
+    - uses: actions/upload-artifact@v7
+      id: upload
+      with:
+        name: packed-${{ inputs.name }}-${{ github.run_attempt }}
+        path: ${{ steps.pack.outputs.archive }}
+        if-no-files-found: error
+        compression-level: 0
