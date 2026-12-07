@@ -117,7 +117,7 @@ jobs:
             bash scripts/test-npm-cli.sh tarballs "$VERSION" tests/headless
           else
             harness=$(mktemp -d)
-            cp scripts/{check-native-install.mjs,npm-test-registry.mjs,npm-archives.mjs,test-headless.mjs,test-npm-cli.sh} "$harness/"
+            cp scripts/{check-native-install.mjs,npm-test-registry.mjs,npm-archives.mjs,install-packed-cli.sh,test-headless.mjs,test-npm-cli.sh} "$harness/"
             cp -R tests/headless/frames "$harness/frames"
             docker build --target consumer -t motionswift-consumer -f scripts/linux/Dockerfile scripts/linux
             docker run --rm --network none -e VERSION -e EXPECTED_DIGESTS \

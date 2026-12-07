@@ -123,7 +123,15 @@ try {
   const root = mode === 'install' ? project : join(fixtures, 'frames');
   if (mode === 'install') cpSync(join(fixtures, 'frames/src'), join(project, 'src'), {recursive: true});
   const selection = mode === 'install' ? [] : ['--project', root];
-  assert.deepEqual(JSON.parse(call('list', ...selection, 'src/index.tsx')).map(x => x.id), ['MovingSquare']);
+  const timing = join(temp, 'compile.json');
+  const catalog = JSON.parse(call('list', ...selection, 'src/index.tsx', '--compile-timing-json', timing));
+  assert.deepEqual(catalog.map(x => x.id), ['MovingSquare']);
+  const sample = readFileSync(timing, 'utf8');
+  assert.ok(JSON.parse(sample).compileMs > 0);
+  const firstFrame = join(temp, 'frame-zero.png');
+  call('still', ...selection, 'src/index.tsx', 'MovingSquare', firstFrame, '--frame=0');
+  assert.equal(raw(firstFrame, 'rgb24').length, 96 * 32 * 3);
+  assert.equal(readFileSync(timing, 'utf8'), sample);
   assert.deepEqual(JSON.parse(call('check', ...selection, 'src/index.tsx')), []);
   const movie = join(temp, 'ordered.mp4');
   call('render', ...selection, 'src/index.tsx', 'MovingSquare', movie);

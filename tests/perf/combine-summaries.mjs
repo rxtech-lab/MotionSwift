@@ -1,10 +1,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {compatibilityReport} from './remotion-report.mjs';
 
 // Put the lyric gate and the real project first so comment truncation retains their timings.
 // Full JSON stays in artifacts.
 const out=path.resolve(process.argv[2]||'tests/reports/bench');
-const files=[['Lyric preview regression guard','lyrics/summary.md'],['Actual Test Film project','test-film/summary.md'],['3D scenes (three.js)','three/summary.md'],['30-frame clips','summary.md'],['300-frame clips','long/summary.md']];
+fs.mkdirSync(out, {recursive: true});
+const env = process.env;
+const compatibility = compatibilityReport(path.join(out, 'compatibility'), {
+  baseSha: env.BASE_SHA, headSha: env.HEAD_SHA, job: env.COMPATIBILITY_RESULT || 'unavailable', download: env.COMPATIBILITY_DOWNLOAD,
+});
+// Preserve the short job's original input when replacing summary.md with the combined report.
+const shortInput = path.join(out, 'summary.md');
+if (fs.existsSync(shortInput) && !fs.readFileSync(shortInput, 'utf8').startsWith('<!-- motionswift-bench -->\n## Benchmark\n')) {
+  fs.mkdirSync(path.join(out, 'short'), {recursive: true});
+  fs.copyFileSync(shortInput, path.join(out, 'short/summary.md'));
+}
+const files=[['Lyric preview regression guard','lyrics/summary.md'],['Actual Test Film project','test-film/summary.md'],['3D scenes (three.js)','three/summary.md'],['30-frame clips','short/summary.md'],['300-frame clips','long/summary.md']];
 const comments=[];
 const sections=files.filter(([,file])=>fs.existsSync(path.join(out,file))).map(([title,file])=>{
   const text=fs.readFileSync(path.join(out,file),'utf8').split('<details>')[0];
@@ -37,6 +49,13 @@ const sections=files.filter(([,file])=>fs.existsSync(path.join(out,file))).map((
     :`<details><summary>${title}</summary>\n\n${compact}\n\n</details>`);
   return text.replace('<!-- motionswift-bench -->\n','').replace(/^## .*$/m,`## ${title}`);
 });
-if(!sections.length)throw Error('No benchmark summaries were produced');
-fs.writeFileSync(path.join(out,'summary.md'),`<!-- motionswift-bench -->\n${sections.join('\n')}\nFull raw results: bench-results artifact (test-film/results.json, three/results.json, results.json, long/results.json, and lyrics/results.json).\n`);
-fs.writeFileSync(path.join(out,'comment.md'),`<!-- motionswift-bench -->\n## Benchmark\n\n${comments.join('\n\n')}\n\nVideo export times include startup and encoding. SSIM: CPU / GPU / HW / Shared; — = unavailable. Full report: **bench-results** artifact.\n`);
+const renderPass = sections.length > 0 && env.MEASUREMENT_RESULT === 'success' &&
+  env.RENDER_DOWNLOAD !== 'failure' && (env.LYRIC_REQUIRED !== 'true' || env.LYRIC_RESULT === 'success');
+const pass = renderPass && compatibility.pass;
+const status = pass ? '✅ All benchmark jobs passed.' :
+  `❌ Benchmark measurements: ${env.MEASUREMENT_RESULT || 'unavailable'}. Lyric preview: ${env.LYRIC_RESULT || 'unavailable'}. Compatibility: ${compatibility.pass ? 'passed' : 'failed'}. See the workflow logs.`;
+const absent = sections.length ? '' : '\nNo render benchmark summaries were downloaded.\n';
+const header = `<!-- motionswift-bench -->\n## Benchmark\n\n${status}\n\n${compatibility.markdown}\n${absent}`;
+fs.writeFileSync(path.join(out,'summary.md'),`${header}\n${sections.join('\n')}\nFull raw results: bench-results artifact (compatibility/, test-film/results.json, three/results.json, results.json, long/results.json, and lyrics/results.json).\n`);
+fs.writeFileSync(path.join(out,'comment.md'),`${header}\n${comments.join('\n\n')}\n\nRender benchmark video export times include startup and encoding. SSIM: CPU / GPU / HW / Shared. Full report: **bench-results** artifact.\n`);
+fs.writeFileSync(path.join(out, 'verdict.json'), JSON.stringify({pass, renderPass, compatibilityPass: compatibility.pass}) + '\n');

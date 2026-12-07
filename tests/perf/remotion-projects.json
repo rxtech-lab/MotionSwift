@@ -1,0 +1,28 @@
+[
+  {
+    "id": "title-wave-text",
+    "name": "RemotionHub Title Wave Text",
+    "repository": "https://github.com/remotionhub/remotionhub-assets",
+    "license": "MIT",
+    "commit": "70f080342f0ab11726ad21da0ba65638d96bcd3a",
+    "directory": "remotion/title-wave-text",
+    "lockfile": "package-lock.json",
+    "entry": "src/Root.tsx",
+    "composition": "TitleWaveText"
+  },
+  {
+    "id": "rendercomp-bar-chart",
+    "name": "RenderComp Bar Chart",
+    "repository": "https://github.com/RenderComp/free-remotion-templates",
+    "license": "MIT",
+    "commit": "f648980e528defb7594e24c6447055f0540f340b",
+    "directory": ".",
+    "lockfile": "package-lock.json",
+    "entry": "src/index.ts",
+    "composition": "bar-chart-anim",
+    "knownFailure": {
+      "stage": "compile",
+      "diagnostic": "ms/unsupported-element src/pixel-kit/fx.tsx: feColorMatrix is not implemented\nms/unsupported-element src/pixel-kit/fx.tsx: feTurbulence is not implemented\nms/unsupported-element src/pixel-kit/fx.tsx: filter is not implemented"
+    }
+  }
+]

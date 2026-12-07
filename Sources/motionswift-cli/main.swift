@@ -13,7 +13,7 @@ struct Arguments {
     let allowed: Set<String> = [
       "project", "entry", "frame", "frames", "props", "report-json", "dump-layout", "codec",
       "concurrency", "backend", "scale", "encoder", "compiler", "stamp", "port", "host",
-      "quality", "pixel-format", "frame-step", "segments", "modules",
+      "quality", "pixel-format", "frame-step", "segments", "modules", "compile-timing-json",
     ]
     var index = 0
     while index < input.count {
@@ -114,6 +114,7 @@ func run() throws {
     print(
       """
       motionswift check|list [entry]
+      motionswift list [entry] --compile-timing-json=file
       motionswift still [entry] <composition> [out.png] --frame=0
       motionswift render [entry] <composition> [out.mp4] --codec=h264|hevc|prores|prores4444
       The project defaults to the current directory. Use --project <dir> or --entry <file> to override discovery.
@@ -136,6 +137,8 @@ func run() throws {
   }
   let command = input[0]
   var arguments = try Arguments(Array(input.dropFirst()))
+  let timingFile = arguments.options["compile-timing-json"].map { URL(fileURLWithPath: $0) }
+  if timingFile != nil && command != "list" { throw MotionError("--compile-timing-json requires list") }
   #if os(macOS)
   if DeviceCommands.names.contains(command) {
     try DeviceCommands.run(command, arguments)
@@ -164,8 +167,10 @@ func run() throws {
       throw MotionError("Type checking failed")
     }
   }
-  let bundle = try Compiler(cacheEnabled: false).compile(project: project, entry: entry)
-  let runtime = try Runtime(bundle: bundle)
+  let compiler = Compiler(cacheEnabled: false)
+  let (bundle, runtime) = try compileAndLoad(timingFile: timingFile) {
+    try compiler.compile(project: project, entry: entry)
+  } load: { try Runtime(bundle: $0) }
   let catalog = try runtime.compositions()
   if command == "list" {
     let data = try JSONEncoder().encode(catalog)
