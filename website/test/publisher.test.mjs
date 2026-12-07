@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {execFileSync} from 'node:child_process';
 import {verifiedReport,reconcile,readArchive} from '../../scripts/publish-benchmarks.mjs';
-import {fixture,repo,sha,mainFixture} from './fixtures.mjs';
+import {getSummary,observePull,storeReport} from '../lib/store.mjs';
+import {fixture,repo,sha,mainFixture,localDatabase} from './fixtures.mjs';
 
 function github(source, {artifact=true, fork=true, missing=false} = {}) {
   const pr=source.prNumber, id=source.runId, attempt=source.attempt;
@@ -44,13 +45,20 @@ test('archive reader only accepts the bounded report member',()=>{
   assert.throws(()=>readArchive(zip('another.json',2)));
   assert.throws(()=>readArchive(zip('report.json',2200000)));
 });
-test('a queued writer converges after a paused old edit and a retry rereads the head and winner',async()=>{
+test('a queued writer converges after a paused old edit and a retry rereads the head and winner',async t=>{
+  const db=await localDatabase(t);
+  await storeReport(mainFixture(),db);
+  await storeReport(fixture({attempt:1,time:8.2,outcome:'failure'}),db);
   const comments=[];
   let reads=0, heads=0, failed=false, release, paused;
   const blocked=new Promise(done=>{release=done;}), started=new Promise(done=>{paused=done;});
-  let winner={prNumber:27,headSha:sha('c'),id:'8103-1',testedSha:sha('b'),workflowOutcome:'failure',headline:{label:'Short',text:'8.2 s'}};
-  const io={origin:'https://bench.example', async post(){reads++;return {winner};},async gh(path,method,body){
-    if (path==='/pulls/27') {heads++;return {number:27,head:{sha:sha('c')},base:{repo:{full_name:repo}},title:'PR',updated_at:'2026-12-07T08:00:00Z'};}
+  let head=sha('c');
+  const io={origin:'https://bench.example', async post(path,pull) {
+    assert.equal(path,'/api/pulls');
+    reads++;
+    return {winner:await observePull(pull,db)};
+  },async gh(path,method,body){
+    if (path==='/pulls/27') {heads++;return {number:27,head:{sha:head},base:{repo:{full_name:repo}},title:'PR',updated_at:'2026-12-07T08:00:00Z'};}
     if (path.includes('?'))return comments.map(c=>({...c}));
     if (method==='POST') {paused();await blocked;comments.push({id:1,body:body.body,user:{login:'github-actions[bot]'}});return;}
     if (method==='PATCH') {
@@ -61,12 +69,14 @@ test('a queued writer converges after a paused old edit and a retry rereads the 
   }};
   const first=reconcile(io,repo,27,async()=>{});
   await started;
-  winner={...winner,id:'8103-2',workflowOutcome:'success',headline:{label:'Render 150 frames',text:'2 seconds faster (20%)'}};
+  await storeReport(fixture(),db);
+  assert.equal((await getSummary(db)).pulls[0].run.id,'8103-2');
   release();await first;
   await reconcile(io,repo,27,async()=>{});
   assert.equal(reads,3);assert.equal(heads,3);assert.equal(comments.length,1);
   assert.match(comments[0].body,/8103-2\/preview\.png/);assert.match(comments[0].body,/View full report\]\(https:\/\/bench.example\/runs\/8103-2\)/);
   const previous=comments[0].body;
-  winner=null;await reconcile(io,repo,27,async()=>{});
+  head=sha('f');await reconcile(io,repo,27,async()=>{});
   assert.equal(comments[0].body,previous);
+  assert.equal((await getSummary(db)).pulls[0].run,null);
 });

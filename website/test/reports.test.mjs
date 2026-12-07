@@ -1,25 +1,17 @@
 import assert from 'node:assert/strict';
-import {readFileSync,mkdtempSync,rmSync,mkdirSync,writeFileSync} from 'node:fs';
+import {mkdtempSync,rmSync,mkdirSync,writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {createClient} from '@libsql/client';
 import {getRun,getWinner,storeReport,observePull,history,getSummary} from '../lib/store.mjs';
 import {change,compareRuns} from '../lib/compare.mjs';
 import {readJSON} from '../lib/http.mjs';
 import {canonical,validateSource} from '../lib/schema.mjs';
 import {captureSuites,checkpoint} from '../../tests/perf/report-capture.mjs';
-import {fixture,mainFixture,pullInfo,repo,sha} from './fixtures.mjs';
+import {fixture,mainFixture,pullInfo,localDatabase,repo,sha} from './fixtures.mjs';
 
-async function local(t) {
-  const dir = mkdtempSync(path.join(os.tmpdir(),'ms-history-'));
-  const db = createClient({url:'file:' + path.join(dir,'reports.db')});
-  t.after(() => {db.close();rmSync(dir,{recursive:true,force:true});});
-  await db.executeMultiple(readFileSync(new URL('../migrations/001_reports.sql',import.meta.url),'utf8'));
-  return db;
-}
 test('all attempt links survive reversed uploads, older reruns, replays and conflicts',async t => {
-  const db = await local(t), write = r => storeReport(r,db);
+  const db = await localDatabase(t), write = r => storeReport(r,db);
   await write(mainFixture());
   const winner = fixture();
   await write(winner);
@@ -45,7 +37,7 @@ test('all attempt links survive reversed uploads, older reruns, replays and conf
   assert.equal((await getRun('8450-2',db)).suites[0].measurements[0].value,23);
 });
 test('selects compatible main from the base, then a dated predecessor, and pins that decision',async t => {
-  const db = await local(t);
+  const db = await localDatabase(t);
   await storeReport(mainFixture(),db);
   await storeReport(fixture({id:9500,number:8101,pr:null,base:'a',head:'e',tested:'e',time:9,day:6}),db);
   await storeReport(fixture({id:8101,attempt:1}),db);

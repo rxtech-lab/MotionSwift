@@ -1,3 +1,7 @@
+import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {createClient} from '@libsql/client';
 import {suites} from '../lib/schema.mjs';
 
 export const repo = 'rxtech-lab/MotionSwift';
@@ -20,3 +24,11 @@ export function fixture({id=8103, number=id, attempt=2, pr=27, base='a', head='c
 }
 export const mainFixture = () => fixture({id:8100,attempt:1,pr:null,base:'9',tested:'a',head:'a',day:6,time:10});
 export const pullInfo = (head='c') => ({repository:repo,number:27,headSha:sha(head),title:'Reuse decoded frames in live preview',updatedAt:'2026-12-07T10:00:00Z'});
+
+export async function localDatabase(t) {
+  const dir = mkdtempSync(path.join(os.tmpdir(),'ms-history-'));
+  const db = createClient({url:'file:' + path.join(dir,'reports.db')});
+  t.after(() => {db.close();rmSync(dir,{recursive:true,force:true});});
+  await db.executeMultiple(readFileSync(new URL('../migrations/001_reports.sql',import.meta.url),'utf8'));
+  return db;
+}
