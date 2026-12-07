@@ -234,12 +234,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # Read the same catalog as the collector, including when the target branch has moved.
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v8
         id: render-download
         continue-on-error: true
         with:
-          pattern: bench-*
+          # A retry can also see its previous combined report.
+          pattern: 'bench-!(results)'
           merge-multiple: true
           path: tests/reports/bench
       - uses: actions/download-artifact@v8
@@ -255,7 +259,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run view "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --json jobs \
+          gh run view "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --attempt "$GITHUB_RUN_ATTEMPT" --json jobs \
             --jq '.jobs[] | select(.name == "Packaged CLI on open-source Remotion projects") | "conclusion=" + .conclusion' >> "$GITHUB_OUTPUT"
       - name: Combine all benchmark tables
         env:
