@@ -1,0 +1,14 @@
+{
+  "name": "@motionswift/wasm",
+  "version": "0.0.0-dev",
+  "description": "Local MotionSwift frame rendering for the browser editor",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {"types": "./index.d.ts", "default": "./index.js"},
+    "./assets": "./copy-assets.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": ["assets", "catalog.js", "index.js", "index.d.ts", "copy-assets.mjs", "LICENSE"],
+  "publishConfig": {"access": "public"}
+}

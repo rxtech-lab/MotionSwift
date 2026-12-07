@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import {expect} from '@playwright/test';
+import {showcaseExamples} from '../../lib/editor/showcase.mjs';
+
+export async function checkShowcase(page, url, screenshots) {
+  const nav = page.getByRole('navigation',{name:'Primary'});
+  const links = ['MotionSwift','Benchmarks','Install','Examples','GitHub','Open in Studio'];
+  assert.deepEqual(await nav.getByRole('link').allTextContents(), links);
+  await expect(nav.getByRole('link',{name:'GitHub'})).toHaveAttribute('href','https://github.com/rxtech-lab/MotionSwift');
+  await nav.getByRole('link',{name:'Open in Studio'}).click();
+  await expect(page).toHaveURL(url+'/examples');
+  assert.deepEqual(await nav.getByRole('link').allTextContents(), links);
+  await page.goto(url);
+  await nav.getByRole('link',{name:'Install'}).click();
+  const install = page.locator('#install');
+  await expect(install.locator('pre')).toContainText('@motionswift/cli');
+  await install.getByRole('button',{name:'Swift',exact:true}).click();
+  const picker = install.getByLabel('Swift example file');
+  await expect(install.locator('ol')).toContainText('swift package add-dependency');
+  await expect(install.locator('pre')).toContainText('.product(name: "MotionSwiftUI"');
+  await picker.selectOption('Render.swift');
+  await expect(install.locator('pre')).toContainText('player.render(frame: 60)');
+  await picker.selectOption('VideoPreview.swift');
+  await expect(install.locator('pre')).toContainText('MotionCompositionView');
+  await install.evaluate(el=>el.scrollIntoView({behavior:'instant'}));
+  await page.screenshot({path:path.join(screenshots,'install-swift.png')});
+  await install.getByRole('button',{name:'Node',exact:true}).click();
+  await expect(install.locator('ol')).toContainText('npm install');
+  await expect(picker).toHaveCount(0);
+  await nav.getByRole('link',{name:'Examples'}).click();
+  const gallery = page.locator('#examples');
+  const cards = gallery.getByRole('link',{name:/ in Studio$/});
+  await expect(cards).toHaveCount(showcaseExamples.length);
+  await gallery.evaluate(el=>el.scrollIntoView({behavior:'instant'}));
+  await page.screenshot({path:path.join(screenshots,'native-examples.png')});
+  const preview = cards.first().locator('video');
+  await cards.first().hover();
+  await expect.poll(() => preview.evaluate(video => video.currentTime)).toBeGreaterThan(0);
+  const showcase = page.getByRole('heading',{name:'MotionSwift Showcase',exact:true}).locator('xpath=ancestor::section');
+  await expect(showcase.locator('a')).toHaveAttribute('href',/MotionSwift-Showcase-v[\d.]+-macOS-arm64\.dmg$/);
+  await showcase.screenshot({path:path.join(screenshots,'showcase-app.png')});
+  for (const item of showcaseExamples) {
+    await page.goto(url+'/#examples');
+    const link = gallery.getByRole('link',{name:'Edit '+item.title+' in Studio',exact:true});
+    await link.click();
+    await expect(page.locator('.ms-showcase-viewport')).toHaveAttribute('data-frame',String(item.previewFrame));
+    await expect(page.getByRole('button',{name:'Rename project'})).toContainText(item.title);
+    await expect(page.locator('[data-save]')).toHaveAttribute('data-save','saved');
+    await expect(nav).toHaveCount(0);
+    await expect(page.getByRole('link',{name:'Back to gallery'})).toBeVisible();
+    assert.doesNotMatch(new URL(page.url()).pathname, /\/new$/);
+    if (item.id === 'BackgroundAurora') {
+      const canvas = page.locator('.ms-showcase-frame');
+      await canvas.getByText('AURORA',{exact:true}).dblclick();
+      const inline = page.getByRole('textbox',{name:'Edit text on canvas'});
+      await expect(inline).toBeFocused();
+      await inline.fill('Northern Sky');
+      await inline.press('Tab');
+      await expect(page.locator('.ms-showcase-frame')).toContainText('Northern Sky');
+      await page.getByLabel('Playhead').fill('75');
+      await expect(page.locator('.ms-showcase-viewport')).toHaveAttribute('data-frame','75');
+      await expect(page.locator('[data-save]')).toHaveAttribute('data-save','saved');
+      const savedURL = page.url();
+      await page.reload();
+      await expect(page.locator('.ms-showcase-frame')).toContainText('Northern Sky');
+      await page.screenshot({path:path.join(screenshots,'editable-showcase.png')});
+      await page.goto(url+'/#examples');
+      await link.click();
+      await expect(page.locator('.ms-showcase-frame')).toContainText('AURORA');
+      assert.notEqual(page.url(), savedURL);
+    }
+  }
+  const desktop = page.viewportSize();
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(url+'/#install');
+  await expect(nav.getByRole('link',{name:'GitHub'})).toBeVisible();
+  await expect(nav.getByRole('link',{name:'Open in Studio'})).toBeVisible();
+  await nav.getByRole('link',{name:'Install'}).click();
+  await install.getByRole('button',{name:'Swift',exact:true}).click();
+  await expect(install.getByLabel('Swift example file')).toBeVisible();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+  await install.evaluate(el=>el.scrollIntoView({behavior:'instant'}));
+  await page.screenshot({path:path.join(screenshots,'install-phone.png')});
+  await page.setViewportSize(desktop);
+  await page.goto(url);
+  console.log('Verified installation controls, all native showcase editor links, saved text edits, and independent copies');
+}

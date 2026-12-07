@@ -39,6 +39,10 @@ struct VideoPreview: View {
 }
 ```
 
+## Browser Studio
+
+Use MotionSwift Studio to edit a project in the browser. To connect Claude Code, Codex, or another coding agent, follow the [Studio WebMCP setup](website/README.md#studio-webmcp-for-coding-agents).
+
 ## Render
 
 Use the npm CLI in an existing Remotion project on Apple Silicon or Ubuntu 24.04 (amd64 and arm64). Install the [Linux runtime packages](docs/npm-release.md#linux-build-jobs) on Ubuntu.

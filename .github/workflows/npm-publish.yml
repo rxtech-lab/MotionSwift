@@ -157,3 +157,81 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: node scripts/publish-npm.mjs release tarballs "$VERSION"
+
+  browser-package:
+    name: Package browser renderer
+    if: github.event_name == 'release'
+    needs: launcher
+    runs-on: ubuntu-latest
+    outputs:
+      artifact_id: ${{ steps.pack.outputs.artifact_id }}
+      digest: ${{ steps.pack.outputs.digest }}
+    steps:
+      - *checkout
+      - *node
+      - run: rustup target add wasm32-unknown-unknown
+      - name: Compile the sample graph and WebAssembly rasterizer
+        run: node scripts/build-browser.mjs
+      - env:
+          VERSION: ${{ needs.launcher.outputs.version }}
+        run: npm --prefix npm/wasm pkg set version="$VERSION"
+      - uses: ./.github/actions/pack-cli
+        id: pack
+        with:
+          directory: ${{ github.workspace }}/npm/wasm
+          name: wasm
+
+  browser-install:
+    name: Clean Next.js install and editor checks
+    needs: [launcher, browser-package]
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *node
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.browser-package.outputs.artifact_id }}
+          path: wasm-archive
+      - run: npm ci --prefix tests && npm ci --prefix website
+      - run: cd website && npx playwright install --with-deps chromium webkit
+      - env:
+          VERSION: ${{ needs.launcher.outputs.version }}
+          EXPECTED: ${{ needs.browser-package.outputs.digest }}
+        run: |
+          archive="$PWD/wasm-archive/motionswift-wasm-$VERSION.tgz"
+          test "$(node scripts/npm-archives.mjs digest "$archive")" = "$EXPECTED"
+          EDITOR_BROWSERS=chromium,webkit node website/test/package-smoke.mjs "$archive"
+          cd website
+          npm install --no-save "$archive"
+          npm run build
+          npm run test:editor
+
+  browser-publish:
+    name: Publish tested WASM archive and verify public install
+    if: github.event_name == 'release'
+    needs: [launcher, browser-package, browser-install, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.launcher.outputs.version }}
+    steps:
+      - *checkout
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.browser-package.outputs.artifact_id }}
+          path: wasm-archive
+      - name: Publish the verified bytes
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          EXPECTED: ${{ needs.browser-package.outputs.digest }}
+        run: node scripts/publish-wasm.mjs "wasm-archive/motionswift-wasm-$VERSION.tgz" "$VERSION" "$EXPECTED"
+      - run: npm ci --prefix tests && npm ci --prefix website
+      - run: cd website && npx playwright install --with-deps chromium webkit
+      - run: EDITOR_BROWSERS=chromium,webkit node website/test/package-smoke.mjs "$VERSION"

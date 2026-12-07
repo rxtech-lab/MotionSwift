@@ -1,0 +1,123 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@source "../components";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+  --font-pixel: var(--font-geist-pixel), var(--font-geist-mono), monospace;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-brand: var(--brand);
+  --color-brand-2: var(--brand-2);
+  --color-ink: var(--ink);
+  --color-series-a: var(--series-a);
+  --color-series-b: var(--series-b);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+}
+
+/* Shared colors follow the cream and navy hero composition. */
+.ms-site {
+  --site-header-height: calc(4rem + 1px);
+  --radius: 0.5rem;
+  --background: #f5f0e4;
+  --foreground: #121a2e;
+  --card: #fbf8f0;
+  --card-foreground: #121a2e;
+  --popover: #fbf8f0;
+  --popover-foreground: #121a2e;
+  --primary: #121a2e;
+  --primary-foreground: #f5f0e4;
+  --secondary: #ebe5d6;
+  --secondary-foreground: #121a2e;
+  --muted: #ebe5d6;
+  --muted-foreground: #5b6478;
+  --accent: #e6dfcd;
+  --accent-foreground: #121a2e;
+  --destructive: #c2362b;
+  --border: rgb(18 26 46 / 12%);
+  --input: rgb(18 26 46 / 18%);
+  --ring: #d0602a;
+  --brand: #d0602a;
+  --brand-text: #a5491f;
+  --brand-2: #8a9a1c;
+  --ink: #121a2e;
+  --series-a: #5a72b0;
+  --series-b: #d0602a;
+  --grid-line: rgb(18 26 46 / 6%);
+  color-scheme: light;
+}
+
+@media (width < 48rem) {
+  .ms-site { --site-header-height: 5.75rem; }
+}
+
+.ms-site.dark {
+  --background: #0e1526;
+  --foreground: #f3eedd;
+  --card: #141d33;
+  --card-foreground: #f3eedd;
+  --popover: #141d33;
+  --popover-foreground: #f3eedd;
+  --primary: #dfe87a;
+  --primary-foreground: #0e1526;
+  --secondary: #1b2540;
+  --secondary-foreground: #f3eedd;
+  --muted: #1b2540;
+  --muted-foreground: #8f9ab3;
+  --accent: #1f2a47;
+  --accent-foreground: #f3eedd;
+  --border: rgb(243 238 221 / 9%);
+  --input: rgb(243 238 221 / 14%);
+  --ring: #dfe87a;
+  --brand: #f0894f;
+  --brand-text: var(--brand);
+  --brand-2: #dfe87a;
+  --ink: #0e1526;
+  --series-a: #7088c8;
+  --series-b: #e07a40;
+  --grid-line: rgb(243 238 221 / 5%);
+  color-scheme: dark;
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  html { scroll-behavior: smooth; }
+  .ms-site { @apply bg-background text-foreground font-sans antialiased; transition: background-color .3s, color .3s; }
+}
+
+@utility font-pixel {
+  font-family: var(--font-pixel);
+  letter-spacing: 0.02em;
+}
+
+/* Vertical rules echoing the hero composition's column grid. */
+@utility bg-columns {
+  background-image: linear-gradient(to right, var(--grid-line) 1px, transparent 1px);
+  background-size: calc(100% / 12) 100%;
+}

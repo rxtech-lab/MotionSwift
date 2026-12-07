@@ -1,5 +1,9 @@
 .next/
 .vercel/
-public/motionswift.mp4
+.env*
+!.env.example
 *.db*
 test-results/
+public/media/
+public/motionswift/
+public/examples/
