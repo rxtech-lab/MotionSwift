@@ -8,7 +8,7 @@ The extended codec matrix now has an enabled time/RSS gate: see [encoding contro
 
 ## Packaged CLI compatibility
 
-The Benchmark comment also checks unmodified upstream Remotion projects. One disposable GitHub-hosted `xcode-27` ARM64 runner builds and clean-installs the npm launcher and native package for each PR event SHA. It uses Xcode 27.2 and Node 22.19.0. Each project gets eight minutes to fetch its pinned commit, run `npm ci --ignore-scripts`, and exercise both packages. Each revision has its own copy of that installation. Each invocation gets a fresh temporary directory and cache.
+The Benchmark comment also checks unmodified upstream Remotion projects. One disposable GitHub-hosted `xcode-27` ARM64 runner builds and clean-installs the npm launcher and native package for each PR event SHA. It uses Xcode 27.2 and Node 22.19.0. Both native packages bundle the same checksum-pinned FFmpeg and FFprobe 6.0 binaries from the [ffmpeg-static release](https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.1.1). Each project gets eight minutes to fetch its pinned commit, run `npm ci --ignore-scripts`, and exercise both packages. Each revision has its own copy of that installation. Each invocation gets a fresh temporary directory and cache.
 
 | Project | Upstream composition verified with Remotion | Frame zero |
 |---|---|---|

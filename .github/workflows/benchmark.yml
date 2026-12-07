@@ -182,14 +182,31 @@ jobs:
           package-manager-cache: false
       - name: Prepare disposable Apple Silicon runner
         timeout-minutes: 8
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
         run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/compatibility" "$RUNNER_TEMP/benchmark-media"
+          echo 'Preparing runner and media tools' > "$RUNNER_TEMP/compatibility/phase.txt"
           test "$(node -p 'process.platform + "-" + process.arch')" = darwin-arm64
-          if ! command -v ffmpeg || ! command -v ffprobe; then brew install ffmpeg; fi
+          sw_vers
           rustup show active-toolchain
           swift --version
-          mkdir -p "$RUNNER_TEMP/compatibility"
+          # The current Homebrew bottles can target a newer OS than the hosted image.
+          # Stage the same full, relocatable ARM64 tools in each native package.
+          cd "$RUNNER_TEMP/benchmark-media"
+          release=https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1
+          for tool in ffmpeg ffprobe; do
+            curl --fail --silent --show-error --location --retry 3 "$release/$tool-darwin-arm64.gz" -o "$tool.gz"
+          done
+          shasum -a 256 --check <<'CHECKSUMS'
+          8923876afa8db5585022d7860ec7e589af192f441c56793971276d450ed3bbfa  ffmpeg.gz
+          d986a8ec7b030899fe66a8a288ed809a3543338705a3ce178cfb85869c5d80be  ffprobe.gz
+          CHECKSUMS
+          for tool in ffmpeg ffprobe; do
+            gzip -d "$tool.gz"
+            chmod +x "$tool"
+            "./$tool" -version
+          done
+          echo "$PWD" >> "$GITHUB_PATH"
       - name: Pack and clean-install both event revisions
         timeout-minutes: 55
         run: |
@@ -204,6 +221,7 @@ jobs:
             {
               make -C "$side" compiler native
               bash "$side/scripts/package-npm.sh" "$version" "$stage" both
+              jq -c '.motionswift' "$stage/cli-darwin-arm64/package.json"
               npm pack "$stage/cli" "$stage/cli-darwin-arm64" --pack-destination "$stage" --ignore-scripts --silent
               bash head/scripts/install-packed-cli.sh "$stage" "$version" "$RUNNER_TEMP/install-$side"
             } 2>&1 | tee "$RUNNER_TEMP/compatibility/package-$side.log"
