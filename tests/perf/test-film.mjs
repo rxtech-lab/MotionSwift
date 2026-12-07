@@ -58,7 +58,9 @@ try {
     throw Error(`Test Film benchmark failed before reporting (exit ${result.status})`);
   process.exitCode=result.status??1;
 } catch(error) {
-  fs.writeFileSync(path.join(out,'results.json'),JSON.stringify({pass:false,error:String(error)},null,2)+'\n');
+  if(!fs.existsSync(path.join(out,'results.partial.json'))) {
+    fs.writeFileSync(path.join(out,'results.json'),JSON.stringify({pass:false,error:String(error)},null,2)+'\n');
+  }
   fs.writeFileSync(path.join(out,'summary.md'),`<!-- motionswift-bench -->\n## Actual Test Film project\n\n❌ Benchmark setup failed: ${String(error)}\n`);
   console.error(error);
   process.exitCode=1;

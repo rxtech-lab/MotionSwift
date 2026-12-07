@@ -1,0 +1,25 @@
+{
+  "name": "motionswift-benchmarks",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.13.0"
+  },
+  "scripts": {
+    "dev": "node scripts/copy-video.mjs && next dev",
+    "build": "node scripts/copy-video.mjs && next build",
+    "start": "next start",
+    "migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:browser": "node test/browser.mjs"
+  },
+  "dependencies": {
+    "@libsql/client": "0.17.4",
+    "next": "16.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}

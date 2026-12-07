@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {compatibilityReport} from './remotion-report.mjs';
+import {captureReport} from './report-capture.mjs';
 
 // Put the lyric gate and the real project first so comment truncation retains their timings.
 // Full JSON stays in artifacts.
@@ -59,3 +60,12 @@ const header = `<!-- motionswift-bench -->\n## Benchmark\n\n${status}\n\n${compa
 fs.writeFileSync(path.join(out,'summary.md'),`${header}\n${sections.join('\n')}\nThe **bench-results** artifact contains the available raw results (compatibility/, test-film/results.json, three/results.json, results.json, long/results.json, and lyrics/results.json).\n`);
 fs.writeFileSync(path.join(out,'comment.md'),`${header}\n${comments.join('\n\n')}\n\nRender benchmark video export times include startup and encoding. SSIM values appear in CPU / GPU / HW / Shared order. The full report is in **bench-results**.\n`);
 fs.writeFileSync(path.join(out, 'verdict.json'), JSON.stringify({pass, renderPass, compatibilityPass: compatibility.pass}) + '\n');
+
+if (env.CAPTURE_REPORT === 'true') {
+  try {
+    captureReport(out, env);
+  } catch (error) {
+    // The required benchmark job retains its existing verdict even if publication has no usable input.
+    console.error('Could not assemble the website report:', error.message);
+  }
+}

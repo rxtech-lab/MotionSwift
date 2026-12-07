@@ -2,6 +2,7 @@ import {fixtureSourceHash,sha256} from '../tools/provenance.mjs';
 import {probeHardwareEncoding} from '../tools/hardware-capabilities.mjs';
 import {measureProcess,memoryMethod} from './memory.mjs';
 import {concurrencyFor} from './concurrency.mjs';
+import {checkpoint} from './report-capture.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -148,7 +149,8 @@ try {
     if(!/^\d+-\d+$/.test(range))throw Error('Fixture needs an inclusive frame range');
     const [first,last]=range.split('-').map(Number),expectedFrames=last-first+1;
     if(expectedFrames<1)throw Error('Invalid frame range');
-    const record={id,fixture:fixture.id,tier:tier.id,scale:tier.scale,composition:fixture.composition,frames:range,parity:{},speedups:{}};
+    const record={id,fixture:fixture.id,tier:tier.id,scale:tier.scale,composition:fixture.composition,frames:range,
+      propsHash:sha256(JSON.stringify(fixture.props||{})),parity:{},speedups:{}};
     results.fixtures.push(record);
     const props=path.join(work,`${slug}-props.json`);writeJSON(props,fixture.props||{});
     const tierEngines=tier.engines??ENGINES;
@@ -164,6 +166,7 @@ try {
         console.error(`${id} ${engine}: ${error}`);
         record[engine]={status:'failed',error:String(error),logFile:`logs/${slug}-${engine}.log`};failed=true;
       }
+      checkpoint(out, results);
     }
     // Remotion is the reference when it ran; otherwise (tiers beyond Chrome's reliable scale)
     // the GPU backend is checked against the CPU backend, which is itself gated by the goldens.

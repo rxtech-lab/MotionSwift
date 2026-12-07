@@ -7,6 +7,8 @@ import {createInterface} from 'node:readline';
 import {pipeline} from 'node:stream/promises';
 import {fileURLToPath} from 'node:url';
 import {generateLyricAssets} from './lyric-assets.mjs';
+import {checkpoint} from './report-capture.mjs';
+import {createHash} from 'node:crypto';
 
 const compositions = ['LyricStills', 'LyricVideo'];
 const sampledFrames = [15, 58, 105, 145, 189, 230];
@@ -59,7 +61,7 @@ export function comparePairs(pairs) {
     const main = percentile(comparisons.map(pair => pair.main[metric]), 0.5);
     const candidate = percentile(comparisons.map(pair => pair.candidate[metric]), 0.5);
     const slowdown = percentile(comparisons.map(pair => pair.candidate[metric] / pair.main[metric] - 1), 0.5);
-    return {metric, main, candidate, slowdown, pass: slowdown <= maxSlowdown + Number.EPSILON};
+    return {metric, main, candidate, samples: comparisons.map(pair => pair.candidate[metric]), slowdown, pass: slowdown <= maxSlowdown + Number.EPSILON};
   });
   const outputError = Math.max(...comparisons.map(pair => pair.outputError));
   return {metrics, outputError, pass: outputError <= maxPixelError && metrics.every(metric => metric.pass)};
@@ -138,7 +140,11 @@ async function run([mainProbe, candidateProbe, out, mainSha, candidateSha]) {
   fs.mkdirSync(out, {recursive: true});
   const report = {
     mainSha, candidateSha, maxSlowdown, maxPixelError, workloads: [],
-    host: {cpu: os.cpus()[0]?.model ?? 'Unknown CPU', os: os.release(), arch: os.arch()},
+    fixtureHash: createHash('sha256').update(fs.readFileSync(new URL('./lyric-assets.mjs', import.meta.url)))
+      .update(fs.readFileSync(new URL('./lyric-probe/Sources/LyricPreviewProbe.swift', import.meta.url)))
+      .update(fs.readFileSync(path.join(fixture, 'src/index.tsx'))).digest('hex'),
+    host: {cpu: os.cpus()[0]?.model ?? 'Unknown CPU', os: os.release(), arch: os.arch(),
+      cores: os.cpus().length, memoryGB: Math.round(os.totalmem() / 2 ** 30)},
     pass: false,
   };
   const project = fs.mkdtempSync(path.join(os.tmpdir(), 'motionswift-lyric-preview-'));
@@ -159,6 +165,7 @@ async function run([mainProbe, candidateProbe, out, mainSha, candidateSha]) {
         if (run > 0) pairs.push(pair);
       }
       report.workloads.push({composition, ...comparePairs(pairs)});
+      checkpoint(out, report);
     }
     report.pass = report.workloads.every(workload => workload.pass);
   } catch (error) {
