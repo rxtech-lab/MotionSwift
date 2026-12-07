@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: website-deploy-${{ github.ref }}
@@ -23,7 +24,6 @@ jobs:
       url: ${{ steps.publish.outputs.url }}
     env:
       DEPLOY_TARGET: ${{ github.ref_name == github.event.repository.default_branch && 'production' || 'preview' }}
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
       VERCEL_TELEMETRY_DISABLED: '1'
     steps:
@@ -44,13 +44,14 @@ jobs:
       - name: Compile MotionSwift WASM and generate its browser assets
         run: node scripts/build-browser.mjs
       - name: Install Vercel CLI
-        run: npm install --global vercel@59.25.0
+        run: npm install --global vercel@68.6.0
+      - name: Authenticate to Vercel with GitHub OIDC
+        uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
+        with:
+          team: ${{ vars.VERCEL_ORG_ID }}
+          policy: ${{ vars.VERCEL_OIDC_POLICY_ID }}
       - name: Pull settings for the Vercel environment
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
-          : "${VERCEL_TOKEN:?Set the VERCEL_TOKEN Actions secret}"
-          : "${VERCEL_ORG_ID:?Set the VERCEL_ORG_ID Actions secret}"
           : "${VERCEL_PROJECT_ID:?Set the VERCEL_PROJECT_ID Actions variable}"
           args=(--yes --environment="$DEPLOY_TARGET")
           if [[ "$DEPLOY_TARGET" == preview ]]; then
@@ -58,13 +59,19 @@ jobs:
           fi
           vercel pull "${args[@]}"
       - name: Build the website on the runner
-        run: vercel build --target="$DEPLOY_TARGET"
+        env:
+          VERCEL_TOKEN: ''
+        run: vercel build --environment="$DEPLOY_TARGET"
       - name: Check the WASM in the deployment output
         run: |
           version=$(node -p "require('./npm/wasm/package.json').version")
-          cmp npm/wasm/assets/renderer.wasm ".vercel/output/static/motionswift/$version/renderer.wasm"
+          renderer=".vercel/output/static/motionswift/$version/renderer.wasm"
+          cmp npm/wasm/assets/renderer.wasm "$renderer"
+          sha256sum "$renderer"
       - name: Test the browser editor
         working-directory: website
+        env:
+          VERCEL_TOKEN: ''
         run: |
           npm ci --prefix ../tests
           npx playwright install --with-deps chromium
@@ -72,6 +79,7 @@ jobs:
       - name: Apply database migrations
         working-directory: website
         env:
+          VERCEL_TOKEN: ''
           VERCEL_ENV: ${{ env.DEPLOY_TARGET }}
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
@@ -83,10 +91,8 @@ jobs:
           npm run migrate -- --allow-unconfigured-preview
       - name: Upload the built website to Vercel
         id: publish
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
-          url=$(vercel deploy --prebuilt --target="$DEPLOY_TARGET" \
+          url=$(vercel deploy --prebuilt --environment="$DEPLOY_TARGET" \
             --meta githubDeployment=1 --meta "githubCommitRef=$GITHUB_REF_NAME" \
             --meta "githubCommitSha=$GITHUB_SHA")
           printf 'url=%s\n' "$url" >> "$GITHUB_OUTPUT"
