@@ -6,6 +6,19 @@ The extended codec matrix now has an enabled time/RSS gate: see [encoding contro
 
 > The Phase 0 benchmark is implemented. See [the current contract](current-implementation.md#benchmark-and-runner-setup) for the active fixtures, exact runner labels, browser pin, API worker, and limitations. The extended CLI/output schema below remains the target.
 
+## Packaged CLI compatibility
+
+The Benchmark comment also checks unmodified upstream Remotion projects. One disposable GitHub-hosted `xcode-27` ARM64 runner builds and clean-installs the npm launcher and native package for each PR event SHA. It uses Xcode 27.2 and Node 22.19.0. Both native packages bundle the same checksum-pinned FFmpeg and FFprobe 6.0 binaries from the [ffmpeg-static release](https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.1.1). Each project gets eight minutes to fetch its pinned commit, run `npm ci --ignore-scripts`, and exercise both packages. Each revision has its own copy of that installation. Each invocation gets a fresh temporary directory and cache.
+
+| Project | Upstream composition verified with Remotion | Frame zero |
+|---|---|---|
+| [RemotionHub Title Wave Text](https://github.com/remotionhub/remotionhub-assets/tree/70f080342f0ab11726ad21da0ba65638d96bcd3a/remotion/title-wave-text) | `TitleWaveText`, Remotion 4.0.481 | 1920 × 1080 PNG |
+| [RenderComp Bar Chart](https://github.com/RenderComp/free-remotion-templates/tree/f648980e528defb7594e24c6447055f0540f340b) | `bar-chart-anim`, Remotion 4.0.518 | 1920 × 1080 PNG |
+
+To add a project with an npm lockfile, add an entry to [the catalog](../tests/perf/remotion-projects.json). The directory and lockfile paths are relative to the repository root. The entry path is relative to the project directory. First check out the exact commit and install from the lockfile directory. From there, run the installed `node_modules/.bin/remotion compositions <entry-path>` and `node_modules/.bin/remotion still <entry-path> <composition-id> frame.png --frame=0`, using the entry path relative to that directory. Both seed projects use local inputs. RenderComp's full entry currently reaches unsupported SVG filter elements during native compilation. Its catalog entry records the complete expected diagnostic.
+
+`motionswift list --compile-timing-json sample.json` writes `compileMs` as soon as the linked bundle is ready. The table compares the middle of three samples per revision, alternating base-first, PR-first, and base-first. Negative elapsed-time changes are faster. A base package that rejects the timing option runs one ordinary list and frame check. The `compatibility/` directory in the **bench-results** artifact contains raw milliseconds, invocation order, revision and runner information, stage outcomes, and command logs. A compatibility regression or incomplete run fails the combined check after publication. Read-only fork PRs receive the table in the workflow summary.
+
 ## Memory measurement
 
 See the [local memory snapshot](benchmarks/2026-11-12-memory.md) for measured 30- and 300-frame peaks across all configured engines and tiers.

@@ -154,9 +154,95 @@ jobs:
         if: always()
         run: |
           if [ -n "${LYRIC_BUILD_ROOT:-}" ]; then rm -rf "$LYRIC_BUILD_ROOT"; fi
+  compatibility:
+    name: Packaged CLI on open-source Remotion projects
+    runs-on: xcode-27
+    permissions:
+      contents: read
+    timeout-minutes: 120
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.19.0'
+          package-manager-cache: false
+      - name: Prepare disposable Apple Silicon runner
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/compatibility" "$RUNNER_TEMP/benchmark-media"
+          echo 'Preparing runner and media tools' > "$RUNNER_TEMP/compatibility/phase.txt"
+          test "$(node -p 'process.platform + "-" + process.arch')" = darwin-arm64
+          sw_vers
+          rustup show active-toolchain
+          swift --version
+          # The current Homebrew bottles can target a newer OS than the hosted image.
+          # Stage the same full, relocatable ARM64 tools in each native package.
+          cd "$RUNNER_TEMP/benchmark-media"
+          release=https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1
+          for tool in ffmpeg ffprobe; do
+            curl --fail --silent --show-error --location --retry 3 "$release/$tool-darwin-arm64.gz" -o "$tool.gz"
+          done
+          shasum -a 256 --check <<'CHECKSUMS'
+          8923876afa8db5585022d7860ec7e589af192f441c56793971276d450ed3bbfa  ffmpeg.gz
+          d986a8ec7b030899fe66a8a288ed809a3543338705a3ce178cfb85869c5d80be  ffprobe.gz
+          CHECKSUMS
+          for tool in ffmpeg ffprobe; do
+            gzip -d "$tool.gz"
+            chmod +x "$tool"
+            "./$tool" -version
+          done
+          echo "$PWD" >> "$GITHUB_PATH"
+      - name: Pack and clean-install both event revisions
+        timeout-minutes: 55
+        run: |
+          set -euo pipefail
+          for side in base head; do
+            sha="$HEAD_SHA"
+            if [[ "$side" == base ]]; then sha="$BASE_SHA"; fi
+            test "$(git -C "$side" rev-parse HEAD)" = "$sha"
+            version="0.0.0-bench.g$sha"
+            stage="$RUNNER_TEMP/pack-$side"
+            echo "Packaging and installing $side" > "$RUNNER_TEMP/compatibility/phase.txt"
+            {
+              make -C "$side" compiler native
+              bash "$side/scripts/package-npm.sh" "$version" "$stage" both
+              jq -c '.motionswift' "$stage/cli-darwin-arm64/package.json"
+              npm pack "$stage/cli" "$stage/cli-darwin-arm64" --pack-destination "$stage" --ignore-scripts --silent
+              bash head/scripts/install-packed-cli.sh "$stage" "$version" "$RUNNER_TEMP/install-$side"
+            } 2>&1 | tee "$RUNNER_TEMP/compatibility/package-$side.log"
+          done
+      - name: Compare the installed launchers on each pinned project
+        timeout-minutes: 45
+        run: |
+          echo 'Collecting project records' > "$RUNNER_TEMP/compatibility/phase.txt"
+          node head/tests/perf/remotion-compatibility.mjs \
+            "$RUNNER_TEMP/install-base/node_modules/.bin/motionswift" \
+            "$RUNNER_TEMP/install-head/node_modules/.bin/motionswift" "$RUNNER_TEMP/compatibility"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: remotion-compatibility
+          path: ${{ runner.temp }}/compatibility
+          if-no-files-found: warn
+          retention-days: 30
   benchmark:
     name: benchmark
-    needs: [measure, lyric-render]
+    needs: [measure, lyric-render, compatibility]
     if: always()
     runs-on: [self-hosted, macOS, ARM64]
     permissions:
@@ -166,38 +252,56 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # Read the same catalog as the collector, including when the target branch has moved.
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v8
+        id: render-download
+        continue-on-error: true
         with:
-          pattern: bench-*
+          # A retry can also see its previous combined report.
+          pattern: 'bench-!(results)'
           merge-multiple: true
           path: tests/reports/bench
-      - name: Combine all benchmark tables
-        run: node tests/perf/combine-summaries.mjs
-      - name: Include measurement status
+      - uses: actions/download-artifact@v8
+        id: compatibility-download
+        continue-on-error: true
+        with:
+          name: remotion-compatibility
+          path: tests/reports/bench/compatibility
+      - name: Look up the conclusion of an interrupted compatibility job
+        id: compatibility-status
+        if: needs.compatibility.result == 'failure' || needs.compatibility.result == 'cancelled'
+        continue-on-error: true
         env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run view "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --attempt "$GITHUB_RUN_ATTEMPT" --json jobs \
+            --jq '.jobs[] | select(.name == "Packaged CLI on open-source Remotion projects") | "conclusion=" + .conclusion' >> "$GITHUB_OUTPUT"
+      - name: Combine all benchmark tables
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          COMPATIBILITY_RESULT: ${{ steps.compatibility-status.outputs.conclusion || needs.compatibility.result }}
+          COMPATIBILITY_DOWNLOAD: ${{ steps.compatibility-download.outcome }}
+          RENDER_DOWNLOAD: ${{ steps.render-download.outcome }}
           MEASUREMENT_RESULT: ${{ needs.measure.result }}
           LYRIC_RESULT: ${{ needs.lyric-render.result }}
           LYRIC_REQUIRED: ${{ github.base_ref == 'main' }}
-        run: |
-          node --input-type=module <<'JS'
-            import fs from "node:fs";
-            const { MEASUREMENT_RESULT: measurements, LYRIC_RESULT: lyric, LYRIC_REQUIRED: required } = process.env;
-            const pass = measurements === "success" && (required !== "true" || lyric === "success");
-            const status = pass ? "✅ All benchmark jobs passed." : `❌ Benchmark measurements: ${measurements}. Lyric preview: ${lyric}. See the workflow logs.`;
-            for (const file of ["summary.md", "comment.md"]) {
-              fs.appendFileSync("tests/reports/bench/" + file, "\n" + status + "\n");
-            }
-          JS
+        run: node tests/perf/combine-summaries.mjs
       - name: Combined job summary
         run: cat tests/reports/bench/summary.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: bench-results
           path: tests/reports/bench/
           retention-days: 30
       - uses: actions/github-script@v9
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        if: >-
+          !cancelled() && github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
         with:
           script: |
             const fs = require('fs');
@@ -227,12 +331,5 @@ jobs:
             }
       - name: Require all benchmark jobs to pass
         if: always()
-        env:
-          MEASUREMENT_RESULT: ${{ needs.measure.result }}
-          LYRIC_RESULT: ${{ needs.lyric-render.result }}
-          LYRIC_REQUIRED: ${{ github.base_ref == 'main' }}
         run: |
-          if [ "$MEASUREMENT_RESULT" != success ] || { [ "$LYRIC_REQUIRED" = true ] && [ "$LYRIC_RESULT" != success ]; }; then
-            printf 'Benchmark measurements: %s. Lyric preview: %s.\n' "$MEASUREMENT_RESULT" "$LYRIC_RESULT"
-            exit 1
-          fi
+          node -e "if (require('./tests/reports/bench/verdict.json').pass !== true) process.exit(1)"

@@ -19,7 +19,8 @@ test('PR benchmark summary puts actual-project timings before synthetic results 
     const result=spawnSync(process.execPath,[path.join(root,'tests/perf/combine-summaries.mjs'),out],{encoding:'utf8'});
     assert.equal(result.status,0,result.stderr);
     const summary=fs.readFileSync(path.join(out,'summary.md'),'utf8');
-    assert.ok(summary.startsWith('<!-- motionswift-bench -->\n## Actual Test Film project'));
+    assert.ok(summary.startsWith('<!-- motionswift-bench -->\n## Benchmark'));
+    assert.ok(summary.includes('## Actual Test Film project'));
     assert.ok(summary.indexOf('Real project timing table') < summary.indexOf('Synthetic short table'));
     assert.ok(summary.includes('Synthetic long table'));
     assert.ok(summary.includes('❌ parity failed'));
