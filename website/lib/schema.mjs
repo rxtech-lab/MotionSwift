@@ -5,6 +5,7 @@ export const positiveInt = value => Number.isSafeInteger(value) && value > 0;
 export const runID = report => `${report.runId}-${report.attempt}`;
 export const workflowOutcomes = ['success', 'failure', 'cancelled', 'timed_out', 'skipped', 'neutral', 'action_required', 'stale', 'startup_failure'];
 const plainText = (value, max = 512) => typeof value === 'string' && value.trim().length > 0 && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value);
+const optionalText = value => value == null || value === '' || plainText(value);
 const timing = value => Number.isFinite(value) && value >= 0 && value <= 1e12;
 
 export class ReportError extends Error {
@@ -26,9 +27,10 @@ export function canonical(value) {
 }
 export function validateSuite(suite) {
   requireField(['complete', 'partial', 'failed', 'skipped', 'unavailable'].includes(suite.outcome), 'suite outcome');
-  requireField(suite.outcome === 'complete' || plainText(suite.reason), 'suite outcome reason');
+  requireField(suite.outcome === 'complete' ? optionalText(suite.reason) : plainText(suite.reason), 'suite outcome reason');
   requireField(Array.isArray(suite.measurements) && suite.measurements.length <= 4000, 'measurements');
-  requireField(!suite.measurements.length || (plainText(suite.machine) && plainText(suite.settings)), 'machine and settings');
+  const profileText = suite.measurements.length ? plainText : optionalText;
+  requireField(profileText(suite.machine) && profileText(suite.settings), 'machine and settings');
   requireField(!['skipped','unavailable'].includes(suite.outcome) || !suite.measurements.length, 'absent suite');
   const ids = new Set();
   for (const row of suite.measurements) {
@@ -38,7 +40,8 @@ export function validateSuite(suite) {
     requireField(['s','ms'].includes(row.unit) && ['median','maximum','p50','p95','wall'].includes(row.statistic), 'unit or statistic');
     requireField(['measured','failed','unavailable','skipped'].includes(row.status), 'measurement status');
     requireField(Array.isArray(row.samples) && row.samples.length <= 1024 && row.samples.every(timing), 'samples');
-    requireField(row.status === 'measured' ? timing(row.value) : row.value === null && !row.samples.length && plainText(row.reason), 'measurement value or reason');
+    requireField(row.status === 'measured' ? timing(row.value) && optionalText(row.reason) :
+      row.value === null && !row.samples.length && plainText(row.reason), 'measurement value or reason');
   }
   return suite;
 }

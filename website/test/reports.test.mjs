@@ -51,6 +51,19 @@ test('selects compatible main from the base, then a dated predecessor, and pins 
   assert.equal(different.headline.text,'8 s · No matching main run');
   assert.equal((await getWinner('main',db)).id,'8104-2');
 });
+test('rejects malformed optional report fields before creating an attempt', async t => {
+  const db = await localDatabase(t);
+  for (const field of ['machine', 'settings', 'reason', 'measurement reason']) {
+    const report = fixture();
+    const measured = report.suites[0];
+    const empty = report.suites.find(suite => suite.outcome === 'skipped');
+    if (field === 'measurement reason') measured.measurements[0].reason = 7;
+    else if (field === 'reason') measured.reason = 7;
+    else empty[field] = 7;
+    await assert.rejects(storeReport(report, db), error => error.status === 400);
+  }
+  assert.deepEqual(await history(27, db), []);
+});
 test('pairs zeros, missing suites, unavailable and failed rows, and incompatible settings',() => {
   const base = mainFixture(), candidate = fixture();
   const groups = compareRuns(base,candidate);

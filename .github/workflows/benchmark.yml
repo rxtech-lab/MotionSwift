@@ -293,6 +293,7 @@ jobs:
           gh run view "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --attempt "$GITHUB_RUN_ATTEMPT" --json jobs \
             --jq '.jobs[] | select(.name == "Packaged CLI on open-source Remotion projects") | "conclusion=" + .conclusion' >> "$GITHUB_OUTPUT"
       - name: Combine all benchmark tables
+        id: combine
         env:
           CAPTURE_REPORT: 'true'
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -315,7 +316,7 @@ jobs:
           retention-days: 30
       - name: Retain the immutable publisher input for this attempt
         uses: actions/upload-artifact@v7
-        if: always() && hashFiles('tests/reports/bench/report.json') != ''
+        if: always() && steps.combine.outputs.report_ready == 'true'
         with:
           name: benchmark-report-${{ github.run_id }}-${{ github.run_attempt }}
           path: tests/reports/bench/report.json

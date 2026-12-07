@@ -64,6 +64,7 @@ fs.writeFileSync(path.join(out, 'verdict.json'), JSON.stringify({pass, renderPas
 if (env.CAPTURE_REPORT === 'true') {
   try {
     captureReport(out, env);
+    if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, 'report_ready=true\n');
   } catch (error) {
     // The required benchmark job retains its existing verdict even if publication has no usable input.
     console.error('Could not assemble the website report:', error.message);
