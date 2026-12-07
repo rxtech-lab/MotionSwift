@@ -2,9 +2,11 @@ import {createProject, totalFrames} from '@motionswift/wasm';
 import {createShowcaseProject, showcaseExamples} from './showcase.mjs';
 import {applyOperations} from './edits.mjs';
 import {addableProperties, builtinPropertyDefault, layerProperties, propertyValue} from './properties.mjs';
+import {withCameraKey} from './showcase-frame.mjs';
 import {openProject, readAsset, saveProject, SaveConflict} from './storage.mjs';
 
 const SAVE_DELAY_MS = 3000;
+const HISTORY_LIMIT = 80;
 
 export class EditorSession {
   #saveTimer = null;
@@ -24,6 +26,7 @@ export class EditorSession {
     this.commit = commit;
     this.status = commit ? 'saved' : 'saving';
     this.history = [];
+    this.redoHistory = [];
     this.listeners = new Set();
     this.pending = null;
     this.writing = null;
@@ -58,11 +61,34 @@ export class EditorSession {
   }
   accept(next) {
     this.history.push(this.project);
-    if (this.history.length > 80) this.history.shift();
+    if (this.history.length > HISTORY_LIMIT) this.history.shift();
+    this.redoHistory.length = 0;
     this.project = next;
     this.schedule();
   }
   edit(ops) { this.accept(applyOperations(this.project,ops)); }
+  changeCameraKey(sceneId, layerId, frame, pose) {
+    const next = structuredClone(this.project);
+    const layer = next.scenes.find(scene => scene.id === sceneId)?.layers.find(layer => layer.id === layerId);
+    if (layer?.kind !== 'composition' || !Number.isInteger(frame) || frame < 0 || frame >= layer.duration) {
+      throw Error('The camera is no longer visible at this frame');
+    }
+    if (pose) {
+      const {position,target,fov,roll} = pose;
+      const vector = values => Array.isArray(values) && values.length === 3 && values.every(Number.isFinite);
+      if (!vector(position) || !vector(target) || !(fov > 0 && fov < 180) || !Number.isFinite(roll)) {
+        throw Error('Enter a valid camera position, target and field of view');
+      }
+      const distance = Math.hypot(...position.map((component,axis) => component - target[axis]));
+      if (!Number.isFinite(distance) || distance < 0.001) throw Error('Choose a target away from the camera position');
+    } else if (!layer.cameraKeys?.some(key => key.frame === frame)) return false;
+    const keys = withCameraKey(layer.cameraKeys, frame, pose);
+    if (keys.length) layer.cameraKeys = keys;
+    else delete layer.cameraKeys;
+    next.revision++;
+    this.accept(next);
+    return true;
+  }
   changeLayerProperty(sceneId, layerId, key, draft) {
     const next = structuredClone(this.project);
     const scene = next.scenes.find(item => item.id === sceneId);
@@ -103,11 +129,18 @@ export class EditorSession {
     if (!name.trim() || name.length > 100) throw Error('Enter a project name of 1–100 characters');
     this.accept({...this.project,name:name.trim(),revision:this.project.revision+1});
   }
-  undo() {
-    const old = this.history.pop();
-    if (!old) return;
-    this.project = {...old,playhead:Math.min(this.project.playhead,totalFrames(old)-1),revision:this.project.revision+1};
+  undo() { return this.#restoreHistory(this.history,this.redoHistory); }
+  redo() { return this.#restoreHistory(this.redoHistory,this.history); }
+  #restoreHistory(source,destination) {
+    const snapshot = source.at(-1);
+    if (!snapshot) return false;
+    const {playhead,revision} = this.project;
+    const lastFrame = Math.max(0,totalFrames(snapshot)-1);
+    source.pop();
+    destination.push(this.project);
+    this.project = {...snapshot,playhead:Math.min(playhead,lastFrame),revision:revision+1};
     this.schedule();
+    return true;
   }
   seek(frame) {
     if (!Number.isFinite(frame)) return;
@@ -181,7 +214,7 @@ export class EditorSession {
         }
       }
       if (this.pending) return;
-      const retained = new Set([...this.history,this.project].flatMap(p => p.assets.map(a => a.id)));
+      const retained = new Set([...this.history,...this.redoHistory,this.project].flatMap(p => p.assets.map(a => a.id)));
       for (const key of this.blobs.keys()) if (!retained.has(key)) this.blobs.delete(key);
     } finally { this.writing = null; this.changed(); }
   }
@@ -191,6 +224,7 @@ export class EditorSession {
     this.project = {...this.project,id:crypto.randomUUID(),name:this.project.name.slice(0,93) + ' (copy)'};
     this.commit = null;
     this.history = [];
+    this.redoHistory = [];
     this.retry();
   }
 }

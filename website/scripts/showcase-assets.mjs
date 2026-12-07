@@ -4,11 +4,34 @@ import {browserRuntime} from '../../scripts/browser-runtime.mjs';
 import {loadPortable} from '../../tests/tools/portable.mjs';
 
 const source = new URL('../../Examples/MotionShowcase/OpenSource/', import.meta.url);
+const three = new URL('../../tests/three/src/', import.meta.url);
 const output = new URL('../public/examples/', import.meta.url);
-const files = {};
-for (const name of await fs.readdir(source, {recursive:true})) {
-  if (/\.tsx?$/.test(name)) files[name] = await fs.readFile(new URL(name, source), 'utf8');
+
+async function readSources(directory, prefix = '') {
+  const names = (await fs.readdir(directory, {recursive:true})).filter(name => /\.tsx?$/.test(name));
+  return Object.fromEntries(await Promise.all(names.map(async name =>
+    [prefix + name, await fs.readFile(new URL(name, directory), 'utf8')])));
 }
+
+const files = {...await readSources(source), ...await readSources(three, 'three/')};
+// Wrap the fixture camera in the browser bundle so Studio can edit its keys using the original rig.
+files['three/scenes/fixture-camera.tsx'] = files['three/scenes/camera.tsx'];
+files['three/scenes/camera.tsx'] = `
+  import {createElement} from 'react';
+  import {CameraRig as FixtureCamera, track} from './fixture-camera';
+  export {track};
+  export type {CameraKey, Vec3} from './fixture-camera';
+  export function CameraRig({frame, keys}) {
+    return createElement(FixtureCamera, {frame, keys: sampleShowcaseCamera(frame, keys, track)});
+  }
+`;
+// Keep the existing source paths for saved project bindings and register the original 3D fixtures.
+files['index.tsx'] = `
+  import {registerRoot} from 'remotion';
+  import {OpenSourceRoot} from './Root';
+  import {Root as ThreeRoot} from './three/Root';
+  registerRoot(() => <><OpenSourceRoot/><ThreeRoot/></>);
+`;
 const sampler = await fs.readFile(new URL('showcase-frame.js', import.meta.url), 'utf8');
 const portable = loadPortable();
 const runtime = browserRuntime(portable, files, sampler);
@@ -22,6 +45,10 @@ const examples = catalog.compositions.map(({id, title, repositoryId, width, heig
   author:catalog.repositories.find(repository => repository.id === repositoryId).slug,
   poster:'/media/OpenSource-' + id + '-motionswift.png',
 }));
+const crystalOrbit = JSON.parse(worker.__ms_catalog()).find(item => item.id === 'CrystalOrbit');
+if (!crystalOrbit) throw Error('The Crystal Orbit composition is missing from the 3D fixtures');
+examples.push({...crystalOrbit, title:'Crystal Orbit', author:'MotionSwift', previewFrame:45,
+  poster:'/media/ThreeCrystalOrbit.png'});
 await fs.writeFile(new URL('catalog.json', output), JSON.stringify(examples));
 const styles = {};
 const timelines = new Map();
@@ -56,7 +83,7 @@ function indexStyles(stamp, resolved) {
 }
 
 for (const item of examples) {
-  const tree = worker.showcaseFrame(item.id, item.previewFrame);
+  const {tree} = worker.showcaseFrame(item.id, item.previewFrame);
   const layers = [];
   function visit(node, parent) {
     const isText = node.type === '#text' && node.text.trim();

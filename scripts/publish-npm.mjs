@@ -5,6 +5,9 @@ import {pathToFileURL} from 'node:url';
 import {packages, verify} from './npm-archives.mjs';
 
 const registry = 'https://registry.npmjs.org';
+const propagationWindow = 15 * 60_000;
+const pollInterval = 10_000;
+
 async function lookup(name, version) {
   const response = await fetch(`${registry}/@motionswift%2f${name}/${version}`, {signal: AbortSignal.timeout(15000)});
   if (response.status === 404) return null;
@@ -24,17 +27,22 @@ export async function release(version, digests, publish, read = lookup, wait = d
   async function ensurePublished(name) {
     if (!await matches(name)) await publish(name);
   }
-  async function confirm(name) {
-    for (let attempt = 0; attempt < 8; attempt++) {
-      if (await matches(name)) return;
-      if (attempt < 7) await wait(2000 * (attempt + 1));
+  async function confirm(pending) {
+    for (let elapsed = 0; elapsed <= propagationWindow; elapsed += pollInterval) {
+      const confirmed = await Promise.all(pending.map(matches));
+      pending = pending.filter((_, index) => !confirmed[index]);
+      if (pending.length === 0) return;
+      if (elapsed < propagationWindow) await wait(pollInterval);
     }
-    throw new Error(`Registry did not serve @motionswift/${name}@${version} within the propagation window`);
+    const missing = pending.map(name => `@motionswift/${name}@${version}`).join(', ');
+    throw new Error(`Registry did not serve ${missing} within the propagation window`);
   }
-  for (const name of names.slice(1)) await ensurePublished(name);
-  for (const name of names.slice(1)) await confirm(name);
-  await ensurePublished(names[0]);
-  await confirm(names[0]);
+
+  const [entryPoint, ...nativePackages] = names;
+  for (const name of nativePackages) await ensurePublished(name);
+  await confirm(nativePackages);
+  await ensurePublished(entryPoint);
+  await confirm([entryPoint]);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

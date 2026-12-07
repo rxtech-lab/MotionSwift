@@ -7,7 +7,8 @@ import {randomBytes} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
-import {chromium} from '@playwright/test';
+import {chromium,expect} from '@playwright/test';
+import {createClient} from '@libsql/client';
 import {flowcyFixture} from './flowcy-fixture.mjs';
 import {frameChecks} from './editor-checks/frames.mjs';
 import {propertyChecks} from './editor-checks/properties.mjs';
@@ -36,16 +37,44 @@ let logs='';
 child.stdout.on('data',b=>{logs+=b;});child.stderr.on('data',b=>{logs+=b;});
 let context;
 const launch=()=>chromium.launchPersistentContext(profile,{channel:process.env.BROWSER_CHANNEL || undefined,
-  args:['--enable-features=WebMCP'],colorScheme:'dark',viewport:{width:1440,height:900}});
+  args:['--enable-features=WebMCP', ...(process.platform === 'linux' ? ['--enable-unsafe-swiftshader'] : [])],
+  colorScheme:'dark',viewport:{width:1440,height:900}});
 try {
   for(let i=0;i<120;i++){try{if((await fetch(site+'/examples')).ok)break;}catch{}await delay(200);}
   context=await launch();
   const p=await context.newPage();p.setDefaultTimeout(8000);
   p.on('pageerror',e=>console.error('Editor browser error:',e.message));
+  await p.goto(site+'/zh-TW/editor/new?example=Pulse');
+  await saved(p);
+  await expect(p).toHaveURL(/\/zh-TW\/editor\/[a-f0-9-]{36}$/);
+  const projectPath = new URL(p.url()).pathname;
+  await p.getByLabel('更多選項').click();
+  await p.getByRole('group',{name:'語言'}).getByRole('link',{name:'日本語'}).click();
+  await expect(p).toHaveURL(site+projectPath.replace('/zh-TW/','/ja/'));
+  await saved(p);
+  await expect(p.getByRole('complementary',{name:'シーンインスペクター'})).toBeVisible();
+  const localizedProjectPath = new URL(p.url()).pathname;
+  await p.getByRole('link',{name:'ギャラリーに戻る'}).click();
+  await expect(p).toHaveURL(site+'/ja/examples');
+  await expect(p.locator('a[href="'+localizedProjectPath+'"]')).toBeVisible();
+  console.log('Changing the editor locale keeps the same local project and gallery');
+
   await timelineChecks(p,site);
   const {pulse,title}=await frameChecks(p,site);
   await propertyChecks(p,site);
   const ai=await chatChecks(p,site,fake.state);
+  const refreshRequests=fake.state.refreshRequests;
+  const db=createClient({url:env.TURSO_DATABASE_URL});
+  try {
+    const result=await db.execute('UPDATE editor_session_refresh SET access_expires_at=0');
+    assert.equal(result.rowsAffected,1);
+    fake.state.expireAccessTokens();
+  } finally { db.close(); }
+  const renewed=await p.evaluate(async()=>Promise.all(['agent/usage','agent/models','subscriptions'].map(async path=>
+    (await fetch('/api/v1/'+path)).status)));
+  assert.deepEqual(renewed,[200,200,200]);
+  assert.ok(fake.state.refreshRequests>refreshRequests);
+  console.log('The browser session kept Flowcy access after its access token expired');
   const video=await storageChecks(p,site);
   await webmcpChecks(p,site);
   await context.close();context=await launch();

@@ -1,4 +1,5 @@
-import {applyOperations,editTool} from './edits.mjs';
+import {applyOperations,flowcyEditTool,isSceneOperation} from './edits.mjs';
+import {requestToolTurn} from './flowcy-tools.mjs';
 
 export function sceneContext(project,scene) {
   return {project:project.name,fps:project.fps,width:project.width,height:project.height,
@@ -7,56 +8,13 @@ export function sceneContext(project,scene) {
         ({id,name,kind,from,duration,x,y,text,expressionDriven:Object.keys(expressions)}))}};
 }
 
-export async function readTurn(response,onText,signal,onProposal) {
-  const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
-  const calls=new Map();
-  let pending='', finished=false, message='';
-  function event(line) {
-    if(!line.trim()) return;
-    const e=JSON.parse(line);
-    if(finished) throw Error('Unexpected data after Flowcy finished');
-    if(e.type==='finish'){finished=true;return;}
-    if(e.type==='text' && typeof e.text==='string'){message+=e.text;onText(message);return;}
-    if(e.type!=='tool-call' || e.name!==editTool.name || typeof e.id!=='string' || !e.id || e.id.length>256) throw Error('Flowcy interrupted the turn');
-    if (calls.has(e.id) && JSON.stringify(calls.get(e.id).arguments)!==JSON.stringify(e.arguments)) throw Error('Conflicting tool call ID');
-    calls.set(e.id,e);
-    if(calls.size>32) throw Error('Too many tool calls');
-    onProposal?.([...calls.values()].flatMap(call => Array.isArray(call.arguments?.operations)
-      ? call.arguments.operations.filter(op=>op && typeof op.op==='string').slice(0,32) : []).slice(0,32));
-  }
-  try {
-    while(true) {
-      signal?.throwIfAborted();
-      const {done,value}=await reader.read();
-      if(done) break;
-      pending+=value;
-      const lines=pending.split('\n');
-      pending=lines.pop();
-      if(pending.length>1_000_000) throw Error('Invalid response');
-      for(const line of lines) event(line);
-    }
-    event(pending);
-    if(!finished) throw Error('Flowcy interrupted the turn');
-    return {message,calls:[...calls.values()]};
-  } finally {await reader.cancel().catch(()=>{});reader.releaseLock();}
-}
-
-export async function sendTurn({session,scene,prompt,history,modelId,onText,onProposal,signal}) {
-  const {id,revision}=session.project;
-  const user={role:'user',content:JSON.stringify({prompt,scene:sceneContext(session.project,scene)})};
-  const response=await fetch('/api/v1/agent/chat',{method:'POST',headers:{'Content-Type':'application/json'},signal,
-    body:JSON.stringify({messages:[...history,user],modelId,tools:[editTool]})});
-  if(!response.ok) {
-    const data=await response.json().catch(()=>({}));
-    throw Object.assign(Error('Flowcy could not complete this request'),{detail:data});
-  }
-  const {message,calls}=await readTurn(response,onText,signal,onProposal);
-  signal.throwIfAborted();
-  if(session.project.id!==id || session.project.revision!==revision) throw Error('The project changed while Flowcy was responding. Your draft is ready to send again.');
+function planEdits(session,calls) {
   const operations=[], receipts=[];
   for(const call of calls) {
     const args=call.arguments;
-    if(!args || Object.keys(args).length!==1 || !Array.isArray(args.operations) || !args.operations.length) throw Error('Invalid scene edit batch');
+    if(Object.keys(args).length!==1 || !Array.isArray(args.operations) || !args.operations.length || args.operations.length>32) {
+      return {error:'Pass an operations array with 1–32 edits'};
+    }
     const signature=JSON.stringify(args.operations);
     const prior=session.receipts.get(call.id);
     if(prior!==undefined && prior!==signature) throw Error('Conflicting tool call ID');
@@ -64,7 +22,42 @@ export async function sendTurn({session,scene,prompt,history,modelId,onText,onPr
     receipts.push([call.id,signature]);
     operations.push(...args.operations);
   }
-  const next = operations.length ? applyOperations(session.project,operations) : null;
+  try {
+    return {operations,receipts,next:operations.length ? applyOperations(session.project,operations) : null};
+  } catch(error) {
+    return {error:error.message};
+  }
+}
+
+export async function sendTurn({session,scene,prompt,history,modelId,onText,onProposal,signal}) {
+  const {id,revision}=session.project;
+  const context=sceneContext(session.project,scene);
+  async function request(correction) {
+    const user={role:'user',content:JSON.stringify({prompt,scene:context,correction})};
+    const turn=await requestToolTurn({messages:[...history,user],modelId,tools:[flowcyEditTool],onText,signal,
+      onCalls:calls=>onProposal?.(calls.flatMap(({arguments:args})=>Array.isArray(args.operations)
+        ? args.operations.slice(0,32).filter(isSceneOperation) : []).slice(0,32)),
+    });
+    signal?.throwIfAborted();
+    if(session.project.id!==id || session.project.revision!==revision) {
+      throw Error('The project changed while Flowcy was responding. Your draft is ready to send again.');
+    }
+    return turn;
+  }
+
+  let turn=await request();
+  let edit=planEdits(session,turn.calls);
+  if(edit.error) {
+    onText?.('');
+    onProposal?.([]);
+    turn=await request('Studio rejected the previous edit. '+edit.error+
+      '. Retry the same request with one corrected batch using the declared operations and fields.');
+    edit=planEdits(session,turn.calls);
+    if(!edit.next) throw Error('Flowcy could not produce a valid scene change. Your draft is saved.');
+  }
+
+  const {message,calls}=turn;
+  const {operations,receipts,next}=edit;
   const parts=[];
   if(message) parts.push({type:'text',text:message});
   for(const c of calls) parts.push({type:'tool-call',toolCallId:c.id,toolName:c.name,input:c.arguments});

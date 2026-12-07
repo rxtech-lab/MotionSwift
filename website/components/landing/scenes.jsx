@@ -1,24 +1,32 @@
-'use client';
-import {motion, useReducedMotion} from 'motion/react';
-import {Reveal, SectionHeading} from './reveal';
-import {scenes} from './data';
+import {ArrowUpRight} from 'lucide-react';
+import {CopyCommand} from './copy-command';
+import {CrystalOrbitPreview} from './crystal-orbit-preview';
+import {repositoryURL} from './data';
+import {crystalOrbitExample} from '@/lib/editor/showcase.mjs';
+import {formatMessage} from '@/lib/i18n/messages.mjs';
+import {localizedPath} from '@/lib/i18n/routing.mjs';
 
-export function Scenes() {
-  const reduce = useReducedMotion();
-  return <section className="py-24">
-    <div className="mx-auto max-w-6xl px-5">
-      <SectionHeading eyebrow="3D" title={<>three.js on Metal. <span className="text-brand">11.5×</span></>}/>
-      <div className="mt-14 grid gap-4 md:grid-cols-3">
-        {scenes.map((s, i) => <Reveal key={s.src} delay={i * 0.1}>
-          <motion.figure whileHover={reduce ? undefined : {y: -6}} transition={{type: 'spring', stiffness: 300, damping: 22}}
-            className="group overflow-hidden rounded-2xl border bg-card p-1.5">
-            <div className="overflow-hidden rounded-xl">
-              <img src={s.src} alt={`${s.title} 3D scene rendered by MotionSwift`} loading="lazy" className="aspect-video w-full object-cover transition-transform duration-700 group-hover:scale-105"/>
-            </div>
-            <figcaption className="px-2.5 pt-2.5 pb-1.5 font-mono text-xs">{s.title}</figcaption>
-          </motion.figure>
-        </Reveal>)}
+export function Scenes({locale, copy, site}) {
+  const {id, title} = crystalOrbitExample;
+  return <article className="mt-10 grid items-center overflow-hidden rounded-xl border bg-card md:grid-cols-2">
+    <CrystalOrbitPreview example={crystalOrbitExample} copy={copy}/>
+    <div className="min-w-0 p-5 sm:p-7">
+      <h3 className="font-pixel text-2xl">{title}</h3>
+      <p className="mt-3 max-w-md text-sm text-muted-foreground">
+        {copy.crystalDescription}
+      </p>
+      <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium">
+        <a href={localizedPath(locale,'/editor/new?example=' + id)} aria-label={formatMessage(site.editExample,{title})}
+          className="inline-flex items-center gap-1 underline underline-offset-4">
+          {site.studio} <ArrowUpRight className="size-4" aria-hidden="true"/>
+        </a>
+        <a href={repositoryURL + '/tree/main/tests/three'} className="inline-flex items-center gap-1 underline underline-offset-4">
+          {copy.crystalSource} <ArrowUpRight className="size-4" aria-hidden="true"/>
+        </a>
       </div>
+      <p className="mt-5 mb-2 text-sm font-medium">{copy.crystalCommand}</p>
+      <CopyCommand command="npx @motionswift/cli render --project tests/three --entry src/index.ts CrystalOrbit crystal-orbit.mp4"
+        copy={copy} label={copy.copyCrystal} className="[&_code]:whitespace-normal [&_code]:break-words"/>
     </div>
-  </section>;
+  </article>;
 }

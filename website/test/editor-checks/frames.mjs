@@ -24,7 +24,9 @@ export async function frameChecks(p,site) {
   await expect(inspector).toBeHidden();await expect(agent).toBeHidden();
   await expect(inspectorToggle).toHaveAttribute('aria-pressed','false');
   await expect(p.getByRole('separator',{name:'Resize inspector'})).toHaveCount(0);
-  await p.reload();await expect(agent).toBeHidden();await snap(p,'panels-hidden');
+  await p.reload();await saved(p);
+  await expect(agentToggle).toHaveAttribute('aria-pressed','false');
+  await expect(agent).toBeHidden();await snap(p,'panels-hidden');
   await p.keyboard.press('ControlOrMeta+b');await expect(inspector).toBeVisible();
   await p.keyboard.press('ControlOrMeta+Alt+b');await expect(agent).toBeVisible();
   await expect(agentToggle).toHaveAttribute('aria-pressed','true');
@@ -40,6 +42,11 @@ export async function frameChecks(p,site) {
   await inline.fill('Discard this');await inline.press('Escape');await expect(inline).toHaveCount(0);
   await expect(p.getByRole('button',{name:'Undo',exact:true})).toBeDisabled();
   await canvasTitle.dblclick();await inline.fill('Cut Two');await inline.press('Enter');await pixels(p,'Title-edited',15);
+  await canvasTitle.dblclick();await inline.press('ArrowRight');await inline.press('x');
+  await expect(inline).toHaveValue('Cut Twox');
+  await inline.press('ControlOrMeta+z');await expect(inline).toHaveValue('Cut Two');
+  await inline.press('ControlOrMeta+Shift+z');await expect(inline).toHaveValue('Cut Twox');
+  await inline.press('Escape');
   await p.getByRole('button',{name:'Undo',exact:true}).click();await pixels(p,'Title',15);
   d=await dialog(p,/^Edit text/);await d.getByLabel('Text',{exact:true}).fill('Cut Two');await apply(d);await pixels(p,'Title-edited',15);
   await p.getByRole('button',{name:'Undo',exact:true}).click();d=await dialog(p,/^Timing/);await d.getByLabel('Start frame').fill('30');await apply(d);

@@ -1,9 +1,11 @@
 'use client';
 import {useRef, useState} from 'react';
 import {ArrowUpRight} from 'lucide-react';
-import {showcaseExamples} from '@/lib/editor/showcase.mjs';
+import {crystalOrbitExample, showcaseExamples} from '@/lib/editor/showcase.mjs';
+import {formatMessage} from '@/lib/i18n/messages.mjs';
+import {localizedPath} from '@/lib/i18n/routing.mjs';
 
-function ExampleCard({item}) {
+function ExampleCard({item, locale, editLabel}) {
   const video = useRef(null);
   const [playing,setPlaying] = useState(false);
   function play() {
@@ -13,7 +15,7 @@ function ExampleCard({item}) {
     video.current.pause();
     setPlaying(false);
   }
-  return <a href={'/editor/new?example='+item.id} aria-label={'Edit '+item.title+' in Studio'}
+  return <a href={localizedPath(locale,'/editor/new?example='+item.id)} aria-label={formatMessage(editLabel,{title:item.title})}
     onMouseEnter={play} onMouseLeave={stop} onFocus={play} onBlur={stop}
     className="group block overflow-hidden rounded-xl border bg-card transition-colors hover:border-brand focus-visible:outline-brand">
     <div className="relative aspect-video overflow-hidden bg-black">
@@ -29,19 +31,20 @@ function ExampleCard({item}) {
   </a>;
 }
 
-export function ShowcaseCards({items=showcaseExamples}) {
+export function ShowcaseCards({items, locale, editLabel}) {
   return <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-    {items.map(item=><ExampleCard key={item.id} item={item}/>)}
+    {items.map(item=><ExampleCard key={item.id} item={item} locale={locale} editLabel={editLabel}/>)}
   </div>;
 }
 
-export function Examples() {
+export function Examples({locale, copy, site, children}) {
   return <section id="examples" className="scroll-mt-[var(--site-header-height)] border-y bg-card/35 py-16 sm:py-20">
     <div className="mx-auto max-w-6xl px-5">
-      <div className="mb-8"><h2 className="font-pixel text-3xl sm:text-5xl">Open-source examples</h2>
-        <p className="mt-3 text-muted-foreground">Rendered natively by MotionSwift. Open a composition to edit it in Studio.</p></div>
-      <ShowcaseCards/>
-      <a href="/examples/showcase-licenses.txt" className="mt-5 inline-block text-xs text-muted-foreground underline">Source credits and licenses</a>
+      <div className="mb-8"><h2 className="font-pixel text-3xl sm:text-5xl">{copy.openSource}</h2>
+        <p className="mt-3 text-muted-foreground">{copy.openSourceDescription}</p></div>
+      <ShowcaseCards items={showcaseExamples.filter(item => item !== crystalOrbitExample)} locale={locale} editLabel={site.editExample}/>
+      <a href="/examples/showcase-licenses.txt" className="mt-5 inline-block text-xs text-muted-foreground underline">{site.licenses}</a>
+      {children}
     </div>
   </section>;
 }

@@ -3,6 +3,8 @@ import {useEffect,useRef,useState} from 'react';
 import {Download} from 'lucide-react';
 import {totalFrames} from '@motionswift/wasm';
 import {Dialog} from './shell';
+import {useLocale} from '@/components/locale';
+import {formatMessage} from '@/lib/i18n/messages.mjs';
 
 function resolutions({width,height}) {
   const even = size => Math.max(2, 2 * Math.round(size / 2));
@@ -18,6 +20,7 @@ function resolutions({width,height}) {
 
 export default function ExportDialog({session,close}) {
   const {project} = session;
+  const {locale, copy} = useLocale();
   const [resolution,setResolution] = useState('Original');
   const [fps,setFps] = useState(project.fps);
   const [progress,setProgress] = useState(null);
@@ -56,37 +59,37 @@ export default function ExportDialog({session,close}) {
       job.signal.throwIfAborted();
       downloadURL.current = URL.createObjectURL(blob);
       const name = project.name.replace(/[\\/]/g, '-').trim();
-      setResult({url:downloadURL.current, filename:(name || 'MotionSwift video')+extension, width, height, fps});
+      setResult({url:downloadURL.current, filename:(name || copy.videoName)+extension, width, height, fps});
     } catch (failure) {
-      if (!job.signal.aborted) setError(failure.message || 'Could not export video.');
+      if (!job.signal.aborted) setError(failure.message || copy.exportFailed);
     } finally {
       running.current = null;
       if (!job.signal.aborted) setProgress(null);
     }
   }
 
-  return <Dialog title="Export video" onClose={dismiss}>
+  return <Dialog title={copy.exportVideo} onClose={dismiss}>
     {progress ? <div className="ms-export-progress">
-      <p role="status">{progress.done === 0 ? 'Preparing video…' : progress.done === progress.total
-        ? 'Finalizing video…' : 'Rendering video…'}</p>
-      <progress aria-label="Video export progress" value={progress.done} max={progress.total}/>
-      <small>{progress.done} / {progress.total} frames</small>
-      <div className="ms-export-actions"><button type="button" onClick={dismiss}>Cancel export</button></div>
+      <p role="status">{progress.done === 0 ? copy.preparing : progress.done === progress.total
+        ? copy.finalizing : copy.rendering}</p>
+      <progress aria-label={copy.exportProgress} value={progress.done} max={progress.total}/>
+      <small>{formatMessage(copy.framesMany,{count:progress.done + ' / ' + progress.total})}</small>
+      <div className="ms-export-actions"><button type="button" onClick={dismiss}>{copy.cancelExport}</button></div>
     </div> : result ? <div className="ms-export-progress">
-      <p role="status">Video ready</p>
+      <p role="status">{copy.videoReady}</p>
       <small>{result.width} × {result.height} · {result.fps} fps</small>
       <div className="ms-export-actions"><a className="ms-account-action ms-export-download" href={result.url} download={result.filename}>
-        <Download size={15} aria-hidden="true"/>Download video</a></div>
+        <Download size={15} aria-hidden="true"/>{copy.downloadVideo}</a></div>
     </div> : <form onSubmit={start}>
-      <label>Resolution<select value={resolution} onChange={event => setResolution(event.target.value)}>
-        {sizes.map(size => <option key={size.label} value={size.label}>{size.label} · {size.width} × {size.height}</option>)}
+      <label>{copy.resolution}<select value={resolution} onChange={event => setResolution(event.target.value)}>
+        {sizes.map(size => <option key={size.label} value={size.label}>{size === sizes[0] ? copy.original : size.label} · {size.width} × {size.height}</option>)}
       </select></label>
-      <label>Frame rate<select value={fps} onChange={event => setFps(Number(event.target.value))}>
-        {rates.map(rate => <option key={rate} value={rate}>{rate} fps{rate === project.fps ? ' (project)' : ''}</option>)}
+      <label>{copy.frameRate}<select value={fps} onChange={event => setFps(Number(event.target.value))}>
+        {rates.map(rate => <option key={rate} value={rate}>{rate} fps{rate === project.fps ? copy.projectRate : ''}</option>)}
       </select></label>
-      <small>Entire timeline · {(frames/project.fps).toLocaleString(undefined,{maximumFractionDigits:1})} s · Video only</small>
+      <small>{formatMessage(copy.exportSummary,{seconds:(frames/project.fps).toLocaleString(locale,{maximumFractionDigits:1})})}</small>
       {error && <p className="ms-export-error" role="alert">{error}</p>}
-      <div className="ms-export-actions"><button type="submit" className="ms-primary">Export video</button></div>
+      <div className="ms-export-actions"><button type="submit" className="ms-primary">{copy.exportVideo}</button></div>
     </form>}
   </Dialog>;
 }

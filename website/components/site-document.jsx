@@ -1,7 +1,7 @@
-import {Suspense} from 'react';
 import {Geist, Geist_Mono, Geist_Pixel} from 'next/font/google';
 import {TooltipProvider} from '@/components/ui/tooltip';
-import './site.css';
+import {defaultLocale} from '@/lib/i18n/routing.mjs';
+import '@/app/site.css';
 
 const sans = Geist({subsets: ['latin'], variable: '--font-geist-sans'});
 const mono = Geist_Mono({subsets: ['latin'], variable: '--font-geist-mono'});
@@ -15,11 +15,10 @@ export const metadata = {
   icons: {icon: {url: '/motionswift-mark.png', type: 'image/png', sizes: '96x96'}},
 };
 
-export default function Layout({children}) {
-  // Blocking document rendering keeps dynamic reports readable with browser scripting disabled.
-  return <Suspense fallback={null}><html lang="en" suppressHydrationWarning
+export default function SiteDocument({children, locale = defaultLocale}) {
+  return <html lang={locale} suppressHydrationWarning
     className={`${sans.variable} ${mono.variable} ${pixel.variable} ms-site dark`}>
     <head><script dangerouslySetInnerHTML={{__html: themeScript}}/></head>
     <body><TooltipProvider delayDuration={150}>{children}</TooltipProvider></body>
-  </html></Suspense>;
+  </html>;
 }

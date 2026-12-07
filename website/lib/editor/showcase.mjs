@@ -1,6 +1,7 @@
 import examples from '../../public/examples/catalog.json' with {type:'json'};
 
 export const showcaseExamples = examples;
+export const crystalOrbitExample = showcaseExamples.find(item => item.id === 'CrystalOrbit');
 
 export async function createShowcaseProject(example, id) {
   const response = await fetch('/examples/' + example.id + '.json');

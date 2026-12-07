@@ -1,9 +1,20 @@
 import Gallery from '../../../components/editor/gallery';
 import {SiteHeader} from '@/components/landing/site-header';
-export const metadata = {title:'Example gallery'};
-export default function Page() {
+import {routeLocale} from '@/lib/i18n/route-locale';
+import {localizedShareMetadata} from '@/lib/i18n/seo.mjs';
+import {siteMessages} from '@/lib/i18n/site.mjs';
+import {studioMessages} from '@/lib/i18n/studio.mjs';
+
+export async function generateMetadata({params}) {
+  const locale = await routeLocale(params);
+  const {galleryTitle, description, shareImageAlt} = studioMessages(locale);
+  return localizedShareMetadata(locale, '/examples', {title:galleryTitle, description}, {card:'examples', alt:shareImageAlt});
+}
+
+export default async function Page({params}) {
+  const locale = await routeLocale(params);
   return <div className="ms-studio-layout">
-    <SiteHeader section="studio"/>
+    <SiteHeader section="studio" locale={locale} copy={siteMessages(locale)}/>
     <main className="ms-studio"><Gallery/></main>
   </div>;
 }

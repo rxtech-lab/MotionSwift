@@ -1,3 +1,5 @@
+mod scene3d;
+
 /// One instance owns both its output pixels and an equally bounded RGBA upload surface.
 pub struct Surface {
     width: usize,
@@ -5,6 +7,7 @@ pub struct Surface {
     pixels: Vec<u8>,
     upload: Vec<u8>,
     glyphs: Vec<u8>,
+    scene3d: Option<Box<scene3d::Scene3d>>,
 }
 
 #[no_mangle]
@@ -20,6 +23,7 @@ pub extern "C" fn ms_surface(width: u32, height: u32) -> *mut Surface {
         pixels: vec![0; bytes],
         upload: vec![0; bytes],
         glyphs: vec![],
+        scene3d: None,
     }))
 }
 

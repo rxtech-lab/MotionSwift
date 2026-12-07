@@ -6,7 +6,7 @@ import {Button} from '@/components/ui/button';
 import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip';
 import {cn} from '@/lib/utils';
 
-export function CopyCommand({command, className}) {
+export function CopyCommand({command, className, copy, label = copy.copyCommand}) {
   const [status, setStatus] = useState(null);
   useEffect(() => {
     if (!status) return;
@@ -16,9 +16,9 @@ export function CopyCommand({command, className}) {
   async function copy() {
     try {
       await navigator.clipboard.writeText(command);
-      setStatus('Command copied to clipboard');
+      setStatus('copied');
     } catch {
-      setStatus('Copy failed — select the command instead');
+      setStatus('copyFailed');
     }
   }
   return <>
@@ -26,13 +26,13 @@ export function CopyCommand({command, className}) {
       <Terminal className="size-4 shrink-0 text-brand" aria-hidden="true"/>
       <code className="min-w-0 flex-1 truncate text-foreground/90">{command}</code>
       <Tooltip><TooltipTrigger asChild>
-        <Button size="icon-sm" variant="ghost" onClick={copy} aria-label="Copy install command">
-          {status?.startsWith('Command') ? <Check className="text-brand"/> : <Copy/>}
+        <Button size="icon-sm" variant="ghost" onClick={copy} aria-label={label}>
+          {status === 'copied' ? <Check className="text-brand"/> : <Copy/>}
         </Button>
-      </TooltipTrigger><TooltipContent>Copy</TooltipContent></Tooltip>
+      </TooltipTrigger><TooltipContent>{copy.copy}</TooltipContent></Tooltip>
     </div>
     <AnimatePresence>{status && <motion.div role="status" initial={{opacity: 0, y: 16, x: '-50%'}} animate={{opacity: 1, y: 0, x: '-50%'}}
       exit={{opacity: 0, y: 16, x: '-50%'}} className="fixed bottom-6 left-1/2 z-50 flex items-center gap-2 rounded-full border bg-card/90 px-4 py-2 text-sm shadow-2xl backdrop-blur">
-      <Check className="size-4 text-brand" aria-hidden="true"/>{status}</motion.div>}</AnimatePresence>
+      {status === 'copied' && <Check className="size-4 text-brand" aria-hidden="true"/>}{copy[status]}</motion.div>}</AnimatePresence>
   </>;
 }

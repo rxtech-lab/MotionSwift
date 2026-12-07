@@ -1,12 +1,16 @@
 # MotionSwift CLI
 
-Render a supported composition on Apple Silicon or on an Ubuntu 24.04 amd64 or arm64 worker.
+Render a supported composition from your project root on Apple Silicon or an Ubuntu 24.04 amd64 or arm64 worker. The launcher requires Node.js.
 
-```sh
-npx @motionswift/cli render src/index.ts MyVideo out/video.mp4
-```
+| Package manager | One-off render |
+| --- | --- |
+| npm | `npx @motionswift/cli render src/index.ts MyVideo out/video.mp4` |
+| Bun | `bunx --package @motionswift/cli motionswift render src/index.ts MyVideo out/video.mp4` |
+| pnpm | `pnpm --package=@motionswift/cli dlx motionswift render src/index.ts MyVideo out/video.mp4` |
 
 The platform package includes the renderer, compiler and media tools. Linux uses Skia CPU rendering and software encoding with glibc. Install the [Ubuntu runtime packages and project fonts](https://github.com/rxtech-lab/MotionSwift/blob/main/docs/npm-release.md#linux-build-jobs) before rendering. The packaged manifest records the measured minimum glibc or macOS version.
+
+Use the same package-manager prefix above to run `list`, `check` and other commands.
 
 ```sh
 npx @motionswift/cli list
@@ -21,11 +25,13 @@ Entry discovery covers standard Remotion entry files. For a custom entry point, 
 
 MotionSwift reads the same entry file, composition IDs and props as Remotion, so migrating is a one-word change in `package.json`.
 
-1. Install the CLI as an exact dev dependency so every machine and CI job renders with the same build:
+1. Install the CLI as an exact dev dependency so every machine and CI job renders with the same build.
 
-   ```sh
-   npm install --save-dev --save-exact @motionswift/cli@1.2.2
-   ```
+   | Package manager | Install |
+   | --- | --- |
+   | npm | `npm install --save-dev --save-exact @motionswift/cli@1.3.0` |
+   | Bun | `bun add --dev --exact @motionswift/cli@1.3.0` |
+   | pnpm | `pnpm add --save-dev --save-exact @motionswift/cli@1.3.0` |
 
 2. Replace `remotion` with `motionswift` in the scripts that export media. Keep `remotion studio` for interactive previews.
 
@@ -41,12 +47,18 @@ MotionSwift reads the same entry file, composition IDs and props as Remotion, so
       },
       "devDependencies": {
         "remotion": "4.x",
-   +    "@motionswift/cli": "1.2.2"
+   +    "@motionswift/cli": "1.3.0"
       }
     }
    ```
 
-3. Run `npm run check` to type-check and render the first frame of every composition, then `npm run render`.
+3. Run `check` to type-check and render the first frame of every composition, then run `render`.
+
+   | Package manager | Check | Render |
+   | --- | --- | --- |
+   | npm | `npm run check` | `npm run render` |
+   | Bun | `bun run check` | `bun run render` |
+   | pnpm | `pnpm run check` | `pnpm run render` |
 
 | Remotion | MotionSwift |
 | --- | --- |
@@ -55,4 +67,4 @@ MotionSwift reads the same entry file, composition IDs and props as Remotion, so
 | `remotion compositions <entry>` | `motionswift list <entry>` |
 | `--props`, `--frames`, `--codec`, `--scale`, `--concurrency` | same flags |
 
-`--codec` accepts `h264`, `hevc`, `prores` and `prores4444`. Run `npx @motionswift/cli --help` for the complete option list. To compare both engines during the switch, keep the old script under another name, such as `"render:remotion": "remotion render src/index.ts MyVideo out/video.mp4"`.
+`--codec` accepts `h264`, `hevc`, `prores` and `prores4444`. Run the launcher with `--help` for the complete option list. To compare both engines during the switch, keep the old script under another name, such as `"render:remotion": "remotion render src/index.ts MyVideo out/video.mp4"`.

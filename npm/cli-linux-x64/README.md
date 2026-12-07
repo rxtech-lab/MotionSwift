@@ -1,3 +1,5 @@
 # @motionswift/cli-linux-x64
 
-Native payload for Ubuntu 24.04. Install the matching version of `@motionswift/cli` in your project. See the [Linux runtime requirements](https://github.com/rxtech-lab/MotionSwift/blob/main/docs/npm-release.md#linux-build-jobs).
+This native runtime for Ubuntu 24.04 on x64 ships as an optional dependency of `@motionswift/cli`. See the [Linux runtime requirements](https://github.com/rxtech-lab/MotionSwift/blob/main/docs/npm-release.md#linux-build-jobs).
+
+Install the launcher with `npm install @motionswift/cli`, `bun add @motionswift/cli`, or `pnpm add @motionswift/cli`. For command examples, see the [CLI README](https://www.npmjs.com/package/@motionswift/cli).

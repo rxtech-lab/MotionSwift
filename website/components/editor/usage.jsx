@@ -1,11 +1,19 @@
 'use client';
 import {Infinity as InfinityIcon} from 'lucide-react';
 import {Popover} from 'radix-ui';
+import {formatMessage} from '@/lib/i18n/messages.mjs';
+import {useLocale} from '@/components/locale';
 
-export const labels={'5h':'Five hours','7d':'Seven days','30d':'Thirty days'};
-export const time = value => new Date(value).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
-const states={unlimited:'Unlimited',no_allowance:'No allowance',unavailable:'Unavailable'};
-const display = meter => typeof meter?.percent==='number' ? meter.percent+'%' : states[meter?.state] || 'Unavailable';
+export const usageWindows = ['5h','7d','30d'];
+export const usageTime = (value, locale) => new Date(value).toLocaleString(locale,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+const display = (meter, copy, locale) => typeof meter?.percent==='number'
+  ? new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:2}).format(meter.percent/100)
+  : copy[meter?.state] || copy.unavailable;
+
+function ResetTime({value, locale, message}) {
+  const [before, after] = message.split('{time}');
+  return <>{before}<time dateTime={value}>{usageTime(value,locale)}</time>{after}</>;
+}
 const clamp = value => Math.min(100,Math.max(0,value));
 function level(meter) {
   if(meter?.state==='no_allowance') return 'critical';
@@ -24,26 +32,27 @@ function Bar({meter,label}) {
 }
 
 export default function Usage({meters}) {
+  const {locale, copy:{flowcy:copy}} = useLocale();
   if (!meters.length) return null;
   const short=meters.find(m=>m.window==='5h');
-  const value=display(short);
+  const value=display(short,copy,locale);
   const tone=level(short);
   return <Popover.Root>
     <Popover.Trigger asChild><button type="button" className="ms-usage-trigger" data-level={tone}
-      aria-label={'Five-hour usage, '+value+'. Show usage details'} title={'Five hours · '+value}>
+      aria-label={formatMessage(copy.showUsage,{value})} title={copy['5h']+' · '+value}>
       <span className="ms-usage-window-tag">5h</span>
       {tone==='unlimited'
         ?<InfinityIcon className="ms-usage-infinity" size={15} aria-hidden="true"/>
-        :<><Bar meter={short}/><span className="ms-usage-value">{typeof short?.percent==='number'?value:tone==='critical'?'0 left':'—'}</span></>}
+        :<><Bar meter={short}/><span className="ms-usage-value">{typeof short?.percent==='number'?value:tone==='critical'?copy.zero:'—'}</span></>}
     </button></Popover.Trigger>
-    <Popover.Portal><Popover.Content className="ms-usage-popover" side="bottom" align="end" sideOffset={6} collisionPadding={12} aria-label="Flowcy usage">
-      <header><h3>Usage</h3><small>Flowcy agent allowance</small></header>
-      {Object.keys(labels).map(window=>{
+    <Popover.Portal><Popover.Content className="ms-usage-popover" side="bottom" align="end" sideOffset={6} collisionPadding={12} aria-label={copy.usageTitle}>
+      <header><h3>{copy.usage}</h3><small>{copy.allowance}</small></header>
+      {usageWindows.map(window=>{
         const meter=meters.find(m=>m.window===window);
         return <section className="ms-usage-window" data-level={level(meter)} key={window}>
-          <div><span>{labels[window]}</span><strong>{display(meter)}</strong></div>
-          {meter?.state!=='unlimited' && <Bar meter={meter} label={labels[window]+' usage'}/>}
-          <small>{meter?.resetsAt?<>Resets <time dateTime={meter.resetsAt}>{time(meter.resetsAt)}</time></>:meter?.state==='unlimited'?'No limit on this plan':' '}</small>
+          <div><span>{copy[window]}</span><strong>{display(meter,copy,locale)}</strong></div>
+          {meter?.state!=='unlimited' && <Bar meter={meter} label={formatMessage(copy.usagePeriod,{window:copy[window]})}/>}
+          <small>{meter?.resetsAt?<ResetTime value={meter.resetsAt} locale={locale} message={copy.resets}/>:meter?.state==='unlimited'?copy.noLimit:' '}</small>
         </section>;
       })}
     </Popover.Content></Popover.Portal>

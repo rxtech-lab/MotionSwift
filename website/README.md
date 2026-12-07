@@ -20,11 +20,15 @@ The **Publish benchmarks** workflow runs from the default branch after benchmark
 
 Run `npm test` for the collector, publisher and transaction checks. Run `npm run build`, install Chromium with `npx playwright install chromium`, then run `npm run test:browser` for the production HTTP and browser checks. The browser suite uses its own temporary database and local GitHub responses. `BROWSER_CHANNEL=chrome` uses an installed Chrome. Screenshots are written to `test-results/`. A summary database query emits `benchmark.summary.query` in server logs.
 
+## Landing animation
+
+The MotionSwift WebAssembly renderer draws the landing animation into a canvas in the browser. Its scene lives in `compositions/hero-scene.js`, and its captions come from the marketing translations. The normal website build copies the WASM renderer into `public/motionswift/`.
+
 ## Browser editor
 
 Open `/examples` to create a personal copy of Pulse or Title, start a blank project, or reopen a saved project. The editor at `/editor/<id>` saves project revisions on this device and imports videos into IndexedDB. Clearing site data removes local projects and their media.
 
-Flowcy sign-in uses the existing MotionSwift Studio OAuth client and website database. Migration `002_editor_sessions.sql` adds the pending sign-in and encrypted session tables. Set the server-only `FLOWCY_CLIENT_ID`, `FLOWCY_CLIENT_SECRET`, `EDITOR_SESSION_KEY` (32 random bytes in base64) and `EDITOR_SITE_URL` (the exact origin). Register `/api/flowcy/callback` on each origin. Local development uses `http://localhost:3000` and the canonical website uses `https://www.motionswift.dev`.
+Flowcy sign-in uses the existing MotionSwift Studio OAuth client and website database. Migration `002_editor_sessions.sql` adds the pending sign-in and encrypted session tables. Migration `003_editor_session_refresh.sql` adds encrypted refresh credentials so Studio can renew Flowcy access during a 30-day browser session. Old sessions require a fresh sign-in when their original access token expires. Set the server-only `FLOWCY_CLIENT_ID`, `FLOWCY_CLIENT_SECRET`, `EDITOR_SESSION_KEY` (32 random bytes in base64) and `EDITOR_SITE_URL` (the exact origin). Register `/api/flowcy/callback` on each origin. Local development uses `http://localhost:3000` and the canonical website uses `https://www.motionswift.dev`.
 
 The build copies the installed WASM package into `public/motionswift/<version>/`. After building the site, run `npm run test:editor` to exercise the gallery, preview, local recovery, WebMCP tools and a simulated Flowcy account. From the repository root, run `EDITOR_BROWSERS=chromium,webkit node website/test/package-smoke.mjs <absolute-archive-path>` to compare a clean production application against native CPU frames. The release workflow repeats this check against the exact public npm version.
 

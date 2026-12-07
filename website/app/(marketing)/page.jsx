@@ -1,25 +1,45 @@
+import {cacheLife} from 'next/cache';
 import {Examples} from '@/components/landing/examples';
 import {Showcase} from '@/components/landing/showcase';
+import {Scenes} from '@/components/landing/scenes';
 import {Hero} from '@/components/landing/hero';
 import {Features} from '@/components/landing/features';
 import {GetStarted} from '@/components/landing/get-started';
 import {CallToAction, SiteFooter} from '@/components/landing/footer';
+import {SiteHeader} from '@/components/landing/site-header';
+import {marketingMessages} from '@/lib/i18n/marketing.mjs';
+import {routeLocale} from '@/lib/i18n/route-locale';
+import {localizedShareMetadata} from '@/lib/i18n/seo.mjs';
+import {siteMessages} from '@/lib/i18n/site.mjs';
+import {showcaseRelease} from '@/lib/showcase-release.mjs';
 
-export const metadata = {
-  title: {absolute: 'MotionSwift — Remotion code, native speed'},
-  description: 'Render Remotion-style React video compositions natively with Skia and Metal, on macOS, Linux and in the browser with WebAssembly.',
-};
+async function cachedShowcaseRelease() {
+  'use cache: remote';
+  cacheLife({stale: 300, revalidate: 300, expire: 3600});
+  return showcaseRelease();
+}
 
-export default function Landing() {
+export async function generateMetadata({params}) {
+  const locale = await routeLocale(params);
+  const {title, description, shareImageAlt} = marketingMessages(locale);
+  return localizedShareMetadata(locale, '/', {title:{absolute:title}, description}, {card:'landing', alt:shareImageAlt});
+}
+
+export default async function Landing({params}) {
+  const locale = await routeLocale(params);
+  const copy = marketingMessages(locale);
+  const site = siteMessages(locale);
+  const release = await cachedShowcaseRelease();
   return <>
+    <SiteHeader locale={locale} copy={site}/>
     <main>
-      <Hero/>
-      <Examples/>
-      <Showcase/>
-      <GetStarted/>
-      <Features/>
-      <CallToAction/>
+      <Hero locale={locale} copy={copy}/>
+      <Examples locale={locale} copy={copy} site={site}><Scenes locale={locale} copy={copy} site={site}/></Examples>
+      <Showcase copy={copy} release={release}/>
+      <GetStarted copy={copy}/>
+      <Features copy={copy}/>
+      <CallToAction locale={locale} copy={copy}/>
     </main>
-    <SiteFooter/>
+    <SiteFooter locale={locale} copy={copy} site={site}/>
   </>;
 }

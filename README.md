@@ -2,6 +2,8 @@
 
 Native motion video rendering and editing with Swift + Skia.
 
+[Website](https://www.motionswift.dev/) · [Benchmark reports](https://www.motionswift.dev/benchmarks)
+
 [![Five-second MotionSwift animation with waving lettering, orbiting shapes, and pulsing bars](docs/images/rendering/motionswift.gif)](docs/images/rendering/motionswift.mp4)
 
 ## Why we built MotionSwift
@@ -43,15 +45,19 @@ struct VideoPreview: View {
 
 Use MotionSwift Studio to edit a project in the browser. To connect Claude Code, Codex, or another coding agent, follow the [Studio WebMCP setup](website/README.md#studio-webmcp-for-coding-agents).
 
+For an embedded React preview, see the [WASM setup](npm/wasm/README.md) and [MotionPreview.jsx](website/public/samples/MotionPreview.jsx). The example compiles a TypeScript composition in the browser and connects the player, timeline, and inspector to the same playhead.
+
 ## Render
 
-Use the npm CLI in an existing Remotion project on Apple Silicon or Ubuntu 24.04 (amd64 and arm64). Install the [Linux runtime packages](docs/npm-release.md#linux-build-jobs) on Ubuntu.
+Use the MotionSwift CLI with Node.js in an existing Remotion project on Apple Silicon or Ubuntu 24.04 (amd64 and arm64). On Ubuntu, install the [Linux runtime packages](docs/npm-release.md#linux-build-jobs).
 
-```sh
-npx @motionswift/cli render src/index.ts MyVideo out/video.mp4
-```
+| Package manager | One-off render |
+| --- | --- |
+| npm | `npx @motionswift/cli render src/index.ts MyVideo out/video.mp4` |
+| Bun | `bunx --package @motionswift/cli motionswift render src/index.ts MyVideo out/video.mp4` |
+| pnpm | `pnpm --package=@motionswift/cli dlx motionswift render src/index.ts MyVideo out/video.mp4` |
 
-The package includes the compiler, native renderer, and media tools. Run `npx @motionswift/cli list` to discover composition IDs. See the [CLI options](npm/cli/README.md) and [npm release setup](docs/npm-release.md).
+The package includes the compiler, native renderer, and media tools. Run the CLI with `list` to discover composition IDs. See the [CLI options](npm/cli/README.md) and [npm release setup](docs/npm-release.md).
 
 For a working example, open the [tested revision of praveenrnw/remotion](https://github.com/praveenrnw/remotion/tree/ec7f3e13548eb25a6d37295b4e54ffa4a518a788) and run `npx @motionswift/cli render src/index.ts HeroStatement out/hero.mp4`. The original project renders a three-second, 1080p H.264 video at 30 fps.
 
@@ -146,6 +152,8 @@ End-to-end full-resolution H.264 exports on an Apple M4 Max (8 workers per engin
 Across all 6 clips, MotionSwift exported **5.92× faster** (geometric mean; **7.71×** across the five 1080p templates) while using **76.7%–94.4% less process-tree memory**. See [full 12-composition parity & reproduction](docs/benchmarks/2026-11-14-open-source.md) and bundled MIT notices in [`Examples/MotionShowcase/OpenSource/THIRD-PARTY-LICENSES.txt`](Examples/MotionShowcase/OpenSource/THIRD-PARTY-LICENSES.txt).
 
 ## Performance compared with Remotion
+
+Browse detailed results from `main` and pull requests, including timing breakdowns and side-by-side run comparisons. [Live benchmark reports](https://www.motionswift.dev/benchmarks)
 
 MotionSwift exported **17.24× faster with Metal + x264** and **18.89× faster with CPU + x264** across 12 short synthetic cases (geometric means).
 
