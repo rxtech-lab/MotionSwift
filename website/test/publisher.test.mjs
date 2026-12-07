@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {execFileSync} from 'node:child_process';
-import {verifiedReport,reconcile,readArchive} from '../../scripts/publish-benchmarks.mjs';
+import {verifiedObservation,verifiedReport,reconcile,readArchive} from '../../scripts/publish-benchmarks.mjs';
 import {getSummary,observePull,storeReport} from '../lib/store.mjs';
 import {fixture,repo,sha,mainFixture,localDatabase} from './fixtures.mjs';
 
@@ -38,6 +38,42 @@ test('verifies fork and push identity, preserves merge commits and records a ver
     const io=github(source);mutate(io);
     await assert.rejects(verifiedReport(io,repo,source.runId,source.attempt));
   }
+});
+test('verifies a cancelled benchmark after GitHub updates the run association to the new PR head',async()=>{
+  const source=fixture();
+  const io=github(source,{artifact:false});
+  const currentHead=sha('f');
+  const pull=io.routes.get('/pulls/'+source.prNumber);
+  const associatedPath='/commits/'+source.headSha+'/pulls?per_page=100';
+  io.run.conclusion='cancelled';
+  io.run.pull_requests=[{number:source.prNumber,head:{sha:currentHead},base:{sha:source.baseSha}}];
+  pull.head.sha=currentHead;
+  io.routes.set(associatedPath,[pull]);
+
+  const report=await verifiedReport(io,repo,source.runId,source.attempt);
+  assert.equal(report.headSha,source.headSha);
+  assert.equal(report.testedSha,source.testedSha);
+  assert.equal(report.workflowOutcome,'cancelled');
+  assert.equal(report.hasArtifact,false);
+
+  io.routes.set(associatedPath,[]);
+  await assert.rejects(verifiedReport(io,repo,source.runId,source.attempt),/Unverified historical PR association/);
+  io.run.head_branch='unrelated';
+  await assert.rejects(verifiedReport(io,repo,source.runId,source.attempt),/Unknown PR source/);
+});
+test('accepts a successful PR observation only from the expected workflow and merge revision',async()=>{
+  const source=fixture();
+  const io=github(source);
+  io.routes.set('/actions/workflows/observe-benchmark-pull.yml',{id:6,path:'.github/workflows/observe-benchmark-pull.yml'});
+  await assert.rejects(verifiedObservation(io,repo,source.runId,source.attempt),/Unexpected GitHub run or workflow/);
+
+  io.run.workflow_id=6;
+  assert.equal(await verifiedObservation(io,repo,source.runId,source.attempt),source.prNumber);
+  io.run.conclusion='failure';
+  await assert.rejects(verifiedObservation(io,repo,source.runId,source.attempt),/Unexpected benchmark PR observation/);
+  io.run.conclusion='success';
+  io.routes.get('/git/commits/'+source.testedSha).parents[1].sha=sha('f');
+  await assert.rejects(verifiedObservation(io,repo,source.runId,source.attempt),/Tested merge parents do not match/);
 });
 test('archive reader only accepts the bounded report member',()=>{
   const zip=(name,size)=>execFileSync('python3',['-c',"import io,sys,zipfile;b=io.BytesIO();z=zipfile.ZipFile(b,'w',zipfile.ZIP_DEFLATED);z.writestr(sys.argv[1],b'{}'+b' '*int(sys.argv[2]));z.close();sys.stdout.buffer.write(b.getvalue())",name,String(size)]);

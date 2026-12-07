@@ -74,13 +74,17 @@ with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as z:
         sys.stdout.buffer.write(data)`;
   return JSON.parse(execFileSync('python3', ['-I', '-c', python], {input: bytes, maxBuffer:maxReportBytes + 1, stdio:['pipe','pipe','pipe']}));
 }
-export async function verifiedReport({gh, archive}, repository, id, attempt) {
+async function verifiedWorkflowRun(gh, repository, file, id, attempt) {
   ensure(positiveInt(id) && positiveInt(attempt), 'Invalid workflow identity');
   const [run, workflow] = await Promise.all([
-    gh(`/actions/runs/${id}/attempts/${attempt}`), gh('/actions/workflows/benchmark.yml'),
+    gh(`/actions/runs/${id}/attempts/${attempt}`), gh('/actions/workflows/' + file),
   ]);
-  ensure(run.repository.full_name === repository && run.workflow_id === workflow.id && workflow.path === '.github/workflows/benchmark.yml' &&
+  ensure(run.repository.full_name === repository && run.workflow_id === workflow.id && workflow.path === '.github/workflows/' + file &&
     run.id === id && run.run_attempt === attempt && run.status === 'completed' && validSha(run.head_sha), 'Unexpected GitHub run or workflow');
+  return run;
+}
+
+async function verifiedRevision(gh, repository, run) {
   const isPR = run.event === 'pull_request';
   ensure(isPR || (run.event === 'push' && run.head_branch === 'main'), 'Unexpected benchmark event');
   const identity = isPR
@@ -96,10 +100,8 @@ export async function verifiedReport({gh, archive}, repository, id, attempt) {
     const pull = await gh('/pulls/' + prNumber);
     ensure(pull.number === prNumber && pull.base.repo.full_name === repository, 'Unexpected PR repository');
     const association = run.pull_requests?.find(p => p.number === prNumber);
-    if (association) {
-      ensure(association.head.sha === headSha && association.base.sha === baseSha, 'GitHub PR commits differ');
-    } else {
-      // GitHub can omit pull_requests on a fork. Verify the source repository/branch and commit association.
+    if (association?.head?.sha !== headSha || association?.base?.sha !== baseSha) {
+      // GitHub can omit the association for forks or return the PR's current commits after a new push.
       ensure(run.head_repository?.id && run.head_repository.id === pull.head.repo?.id && run.head_branch === pull.head.ref, 'Unknown PR source');
       if (pull.head.sha !== headSha) {
         const associated = await gh('/commits/' + headSha + '/pulls?per_page=100');
@@ -114,8 +116,20 @@ export async function verifiedReport({gh, archive}, repository, id, attempt) {
     if (!/^0+$/.test(baseSha)) ensure((await gh('/git/commits/' + baseSha)).sha === baseSha, 'Unknown main reference');
     title = tested.message.split('\n')[0] || 'main';
   }
-  title = title.replace(/[\x00-\x1f\x7f]+/g, ' ').trim().slice(0,500);
-  const meta = {version:1, repository, runId:id, attempt, prNumber, baseSha, headSha, testedSha, title};
+  return {prNumber, baseSha, headSha, testedSha, title:title.replace(/[\x00-\x1f\x7f]+/g, ' ').trim().slice(0,500)};
+}
+
+export async function verifiedObservation({gh}, repository, id, attempt) {
+  const run = await verifiedWorkflowRun(gh, repository, 'observe-benchmark-pull.yml', id, attempt);
+  ensure(run.event === 'pull_request' && run.conclusion === 'success', 'Unexpected benchmark PR observation');
+  const {prNumber} = await verifiedRevision(gh, repository, run);
+  return prNumber;
+}
+
+export async function verifiedReport({gh, archive}, repository, id, attempt) {
+  const run = await verifiedWorkflowRun(gh, repository, 'benchmark.yml', id, attempt);
+  const revision = await verifiedRevision(gh, repository, run);
+  const meta = {version:1, repository, runId:id, attempt, ...revision};
   const name = `benchmark-report-${id}-${attempt}`;
   const list = await gh(`/actions/runs/${id}/artifacts?name=${name}&per_page=2`);
   ensure(list.total_count <= 1, 'Ambiguous artifact');
@@ -123,7 +137,7 @@ export async function verifiedReport({gh, archive}, repository, id, attempt) {
   let source;
   if (item) {
     ensure(item.name === name && !item.expired && item.workflow_run?.id === id &&
-      item.workflow_run.head_sha === headSha && item.size_in_bytes > 0 && item.size_in_bytes <= maxReportBytes + 65536, 'Invalid or expired artifact');
+      item.workflow_run.head_sha === revision.headSha && item.size_in_bytes > 0 && item.size_in_bytes <= maxReportBytes + 65536, 'Invalid or expired artifact');
     source = validateSource(await archive(item.id), repository);
     for (const [key, value] of Object.entries(meta)) ensure(source[key] === value, 'Artifact mismatch for ' + key);
   } else {
@@ -165,12 +179,13 @@ async function main(env) {
   ensure(event.repository.full_name === repository, 'Unexpected event repository');
   const io = clients(env);
   if (process.argv[2] === 'comment') return reconcile(io, repository, Number(env.PR_NUMBER));
+  const workflowRun = event.workflow_run;
+  const runId = Number(env.REPLAY_RUN_ID || workflowRun?.id);
+  const attempt = Number(env.REPLAY_ATTEMPT || workflowRun?.run_attempt);
   let number;
-  if (env.GITHUB_EVENT_NAME === 'pull_request_target') {
-    number = event.number;
+  if (env.GITHUB_EVENT_NAME === 'workflow_run' && workflowRun?.name === 'Observe benchmark pull request') {
+    number = await retry(() => verifiedObservation(io, repository, runId, attempt));
   } else {
-    const runId = Number(env.REPLAY_RUN_ID || event.workflow_run?.id);
-    const attempt = Number(env.REPLAY_ATTEMPT || event.workflow_run?.run_attempt);
     const report = await retry(() => verifiedReport(io, repository, runId, attempt));
     await retry(() => io.post('/api/reports', report));
     number = report.prNumber;
