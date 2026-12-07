@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFileSync, spawnSync} from 'node:child_process';
-import {closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync} from 'node:fs';
+import {closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, realpathSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 
 const [directory, version] = process.argv.slice(2);
@@ -22,7 +22,12 @@ function findTools(path) {
 findTools(join(payload, 'MotionSwift_MotionCompiler.' + (process.platform === 'linux' ? 'resources' : 'bundle')));
 const tools = binaries.filter(p => /\/(typescript\/lib\/tsc|esbuild\/bin\/esbuild)$/.test(p));
 assert.equal(tools.length, 2, 'Expected both compiler executables');
-for (const binary of [...binaries.slice(0, 3), ...tools, ...readdirSync(join(payload, 'lib')).map(n => join(payload, 'lib', n))]) {
+// npm omits empty directories when the macOS media helpers link only system libraries.
+const libraryDirectory = join(payload, 'lib');
+const libraries = process.platform === 'darwin' && !existsSync(libraryDirectory)
+  ? [] : readdirSync(libraryDirectory).map(name => join(libraryDirectory, name));
+for (const helper of ['ffmpeg', 'ffprobe']) execFileSync(join(payload, 'helpers', helper), ['-version']);
+for (const binary of [...binaries.slice(0, 3), ...tools, ...libraries]) {
   if (process.platform === 'darwin') {
     execFileSync('lipo', [binary, '-verify_arch', 'arm64']);
     continue;
