@@ -13,7 +13,8 @@ function assessRevision(record, side) {
   const missing = new Set();
   const expected = legacy ? 1 : 3;
   if (!legacy && revision.timing !== 'required') missing.add('missing timing capability');
-  if (runs.length !== expected || !runs.every((r, i) => r?.pair === i + 1)) {
+  const paired = runs.length === expected && runs.every((r, i) => r?.pair === i + 1);
+  if (!paired) {
     missing.add(`recorded ${runs.length}/${expected} list runs`);
   }
   function failure(stage, diagnostic) {
@@ -32,10 +33,10 @@ function assessRevision(record, side) {
   }
   if (runs.some(r => r?.discovery === 'passed')) {
     if (revision.frame?.status === 'failed') failure('frame', revision.frame.diagnostic);
-    else if (revision.frame?.status !== 'passed') missing.add('missing frame zero result');
+    else if (revision.frame?.status !== 'passed') missing.add(revision.frame?.error || 'missing frame zero result');
   } else if (revision.frame?.status !== 'skipped') missing.add('unverified frame zero result');
   const samples = runs.filter(r => r?.compile === 'passed').map(r => r.compileMs);
-  const median = !legacy && runs.length === 3 && samples.length === 3 && samples.every(positive)
+  const median = !legacy && paired && samples.length === 3 && samples.every(positive)
     ? samples.sort((a, b) => a - b)[1] : null;
   const failedStages = [...new Set(failures.map(f => stages[f.stage] + ' failed'))];
   const outcome = [...failedStages, ...(missing.size ? ['Incomplete'] : [])].join(', ') || 'Pass';
@@ -76,7 +77,7 @@ function cell(value) {
 
 export function compatibilityReport(directory, {baseSha, headSha, job, download}, catalog = readCatalog()) {
   const lines = ['## Open-source Remotion compatibility', '',
-    `Compatibility job: **${cell(job)}**. Compile times are the median of three uncached compilations. Timing changes are informational.`,
+    `Compatibility job status is **${cell(job)}**. Compile times are the median of three uncached compilations. Timing changes are informational.`,
     '', '| Project | Composition | Base outcome | PR outcome | Base compile | PR compile | Change | Verdict |',
     '|---|---|---|---|---:|---:|---:|---|'];
   let pass = job === 'success' && download !== 'failure';

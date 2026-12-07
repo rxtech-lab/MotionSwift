@@ -24,7 +24,7 @@ const tools = binaries.filter(p => /\/(typescript\/lib\/tsc|esbuild\/bin\/esbuil
 assert.equal(tools.length, 2, 'Expected both compiler executables');
 for (const binary of [...binaries.slice(0, 3), ...tools, ...readdirSync(join(payload, 'lib')).map(n => join(payload, 'lib', n))]) {
   if (process.platform === 'darwin') {
-    execFileSync('lipo', ['-verify_arch', 'arm64', binary]);
+    execFileSync('lipo', [binary, '-verify_arch', 'arm64']);
     continue;
   }
   const fd = openSync(binary, 'r');

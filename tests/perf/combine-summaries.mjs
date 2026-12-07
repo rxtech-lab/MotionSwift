@@ -53,9 +53,9 @@ const renderPass = sections.length > 0 && env.MEASUREMENT_RESULT === 'success' &
   env.RENDER_DOWNLOAD !== 'failure' && (env.LYRIC_REQUIRED !== 'true' || env.LYRIC_RESULT === 'success');
 const pass = renderPass && compatibility.pass;
 const status = pass ? '✅ All benchmark jobs passed.' :
-  `❌ Benchmark measurements: ${env.MEASUREMENT_RESULT || 'unavailable'}. Lyric preview: ${env.LYRIC_RESULT || 'unavailable'}. Compatibility: ${compatibility.pass ? 'passed' : 'failed'}. See the workflow logs.`;
+  `❌ Render measurements **${env.MEASUREMENT_RESULT || 'unavailable'}**, lyric preview **${env.LYRIC_RESULT || 'unavailable'}**, compatibility **${compatibility.pass ? 'passed' : 'failed'}**. See the workflow logs.`;
 const absent = sections.length ? '' : '\nNo render benchmark summaries were downloaded.\n';
 const header = `<!-- motionswift-bench -->\n## Benchmark\n\n${status}\n\n${compatibility.markdown}\n${absent}`;
-fs.writeFileSync(path.join(out,'summary.md'),`${header}\n${sections.join('\n')}\nFull raw results: bench-results artifact (compatibility/, test-film/results.json, three/results.json, results.json, long/results.json, and lyrics/results.json).\n`);
-fs.writeFileSync(path.join(out,'comment.md'),`${header}\n${comments.join('\n\n')}\n\nRender benchmark video export times include startup and encoding. SSIM: CPU / GPU / HW / Shared. Full report: **bench-results** artifact.\n`);
+fs.writeFileSync(path.join(out,'summary.md'),`${header}\n${sections.join('\n')}\nThe **bench-results** artifact contains the available raw results (compatibility/, test-film/results.json, three/results.json, results.json, long/results.json, and lyrics/results.json).\n`);
+fs.writeFileSync(path.join(out,'comment.md'),`${header}\n${comments.join('\n\n')}\n\nRender benchmark video export times include startup and encoding. SSIM values appear in CPU / GPU / HW / Shared order. The full report is in **bench-results**.\n`);
 fs.writeFileSync(path.join(out, 'verdict.json'), JSON.stringify({pass, renderPass, compatibilityPass: compatibility.pass}) + '\n');

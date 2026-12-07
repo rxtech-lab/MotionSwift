@@ -156,13 +156,14 @@ jobs:
           if [ -n "${LYRIC_BUILD_ROOT:-}" ]; then rm -rf "$LYRIC_BUILD_ROOT"; fi
   compatibility:
     name: Packaged CLI on open-source Remotion projects
-    runs-on: macos-26
+    runs-on: xcode-27
     permissions:
       contents: read
     timeout-minutes: 120
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
         with:
@@ -247,11 +248,20 @@ jobs:
         with:
           name: remotion-compatibility
           path: tests/reports/bench/compatibility
+      - name: Look up the conclusion of an interrupted compatibility job
+        id: compatibility-status
+        if: needs.compatibility.result == 'failure' || needs.compatibility.result == 'cancelled'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run view "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --json jobs \
+            --jq '.jobs[] | select(.name == "Packaged CLI on open-source Remotion projects") | "conclusion=" + .conclusion' >> "$GITHUB_OUTPUT"
       - name: Combine all benchmark tables
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          COMPATIBILITY_RESULT: ${{ needs.compatibility.result }}
+          COMPATIBILITY_RESULT: ${{ steps.compatibility-status.outputs.conclusion || needs.compatibility.result }}
           COMPATIBILITY_DOWNLOAD: ${{ steps.compatibility-download.outcome }}
           RENDER_DOWNLOAD: ${{ steps.render-download.outcome }}
           MEASUREMENT_RESULT: ${{ needs.measure.result }}

@@ -74,7 +74,7 @@ def stage_macos(root, renderer, binaries, payload, notices):
     if identity != "-":
         signing += ["--options", "runtime", "--timestamp"]
     for binary in binaries:
-        subprocess.run(["lipo", "-verify_arch", "arm64", binary], check=True)
+        subprocess.run(["lipo", binary, "-verify_arch", "arm64"], check=True)
         entitlements = ["--entitlements", root / "Examples/Showcase.entitlements"] if binary == renderer else []
         subprocess.run([*signing, *entitlements, binary], check=True)
         subprocess.run(["codesign", "--verify", "--strict", binary], check=True)

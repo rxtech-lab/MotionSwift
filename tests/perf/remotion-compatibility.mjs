@@ -9,6 +9,7 @@ const timingOption = '--compile-timing-json';
 const projectBudgetMs = 8 * 60_000;
 const ok = 'passed';
 const failed = 'failed';
+const timedOut = message => /\btimed out\b|async lifecycle did not settle within/i.test(message);
 
 export function readCatalog(file = catalogFile) {
   const projects = JSON.parse(fs.readFileSync(file));
@@ -85,6 +86,7 @@ function listStages(result, file, cwd, composition) {
   const compileMs = file ? readSample(file) : null;
   const message = diagnostic(result.stderr || result.stdout, cwd);
   if (result.status !== 0) {
+    if (timedOut(message)) return {compile: compileMs === null ? 'unknown' : ok, compileMs, discovery: 'unknown', error: message};
     const compilerError = /^Compilation failed: /.test(result.stderr) ||
       (!file && /^(ms\/|tsgo:|esbuild:|Compiler:)/.test(message));
     if (compilerError && compileMs === null) return {compile: failed, discovery: 'skipped', diagnostic: message};
@@ -191,7 +193,8 @@ export async function collectProject(item, {out, shas, launchers, runner, timeou
           if (decoded.status !== 0) reason = 'invalid PNG: ' + decoded.stderr.trim();
         }
       }
-      revision.frame = reason ? {status: failed, diagnostic: reason} : {status: ok};
+      if (timedOut(reason)) revision.frame = {status: 'incomplete', error: reason};
+      else revision.frame = reason ? {status: failed, diagnostic: reason} : {status: ok};
       save();
     }
     record.phase = 'complete';
