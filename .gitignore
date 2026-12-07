@@ -4,6 +4,9 @@ tests/reports/
 .build/
 native/target/
 native/pkgconfig/
+/npm/wasm/assets/
+/npm/wasm/catalog.js
+/.vercel/
 
 # Dependencies and caches
 node_modules/

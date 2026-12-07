@@ -1,16 +1,18 @@
 # MotionSwift benchmarks
 
-Run `npm ci` in `website/` with Node 22.13 or a later 22.x release. Set `TURSO_DATABASE_URL=file:benchmarks.db` locally, run `npm run migrate`, then `npm run dev`. History starts empty. The build copies the repository's README animation into `public/`.
+Use Node 22.13 or a later 22.x release. From the repository root, run `rustup target add wasm32-unknown-unknown`, `node scripts/build-browser.mjs`, and `npm ci --prefix website` in that order. Set `TURSO_DATABASE_URL=file:benchmarks.db` locally, then run `npm run migrate` and `npm run dev` in `website/`. History starts empty. The build copies the repository's README animation into `public/`.
 
 ## Publisher contract
 
 The trusted publisher posts a version 1 JSON report (up to 2 MiB) to `/api/reports` using `Authorization: Bearer <BENCHMARK_UPLOAD_TOKEN>`. The repository, GitHub run ID and attempt identify an immutable report. A new report returns 201 with its permanent URL. Identical replays return 200 and the same URL. Conflicting replays return 409. Invalid credentials return 401, invalid report data returns 400 and oversized bodies return 413. All five suites carry an outcome. Timing values use `ms` or `s`. Only a measured value can be zero.
 
-Under its per-PR writer lock, the publisher posts the current GitHub head, title, number, repository and update time to `/api/pulls` with the same credential. The response identifies the winning stored attempt for that head, or `null` while pending. No database credential is used by GitHub Actions.
+Under its per-PR writer lock, the publisher posts the current GitHub head, title, number, repository and update time to `/api/pulls` with the same credential. The response identifies the winning stored attempt for that head, or `null` while pending.
 
 ## Deploy and verify
 
-Set the Vercel project's root directory to `website` and enable **Include source files outside of the Root Directory in the Build Step** and **System Environment Variables**. Configure `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in Production. Use a separate Turso database in Preview to enable benchmark reports and Flowcy sessions. Local configuration also accepts `DATABASE_URL` and `TURSO_TOKEN`. Vercel applies versioned migrations before builds with a configured database. Preview deployments without a database can build the landing page and local Studio.
+The **Deploy MotionSwift website** workflow compiles WASM and builds with `vercel build` on a Blacksmith 4 vCPU runner, then uploads the build output with `vercel deploy --prebuilt`. Pushes to `main` deploy to Production and other branch pushes deploy to Preview. Configure the `VERCEL_TOKEN` and `VERCEL_ORG_ID` Actions secrets and the `VERCEL_PROJECT_ID` Actions variable. Set the Vercel project's root directory to `website` and its **Ignored Build Step** to **Don't build anything**.
+
+Configure `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in Vercel Production for runtime access and as secrets in the GitHub `production` environment for migrations. Restrict that GitHub environment to `main`. The workflow applies versioned migrations after testing the build and before uploading it. To enable benchmark reports and Flowcy sessions in Preview, configure a separate database in Vercel Preview and the GitHub `preview` environment. Preview deployments without a database can serve the landing page and local Studio. Local configuration also accepts `DATABASE_URL` and `TURSO_TOKEN`.
 
 Set `BENCHMARK_SITE_URL` to the public production origin and `BENCHMARK_UPLOAD_TOKEN` to a dedicated random secret in Vercel Production. Configure the matching GitHub Actions secret, then set the repository variable `BENCHMARK_SITE_URL` after the deployment is healthy. Preview uploads, if enabled, use their own secret. Stable PR pages read the current head from GitHub. An optional server-side `GITHUB_READ_TOKEN` raises the GitHub API rate limit.
 

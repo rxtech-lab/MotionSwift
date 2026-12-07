@@ -160,6 +160,7 @@ jobs:
 
   browser-package:
     name: Package browser renderer
+    if: github.event_name == 'release'
     needs: launcher
     runs-on: ubuntu-latest
     outputs:
@@ -234,32 +235,3 @@ jobs:
       - run: npm ci --prefix tests && npm ci --prefix website
       - run: cd website && npx playwright install --with-deps chromium webkit
       - run: EDITOR_BROWSERS=chromium,webkit node website/test/package-smoke.mjs "$VERSION"
-
-  website-pin:
-    name: Pin verified public WASM version
-    needs: [launcher, browser-publish]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-    env:
-      VERSION: ${{ needs.launcher.outputs.version }}
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: main
-      - *node
-      - name: Open the website dependency update
-        run: |
-          npm install --prefix website --save-exact --package-lock-only --ignore-scripts "@motionswift/wasm@$VERSION"
-          if git diff --quiet -- website/package.json website/package-lock.json; then exit 0; fi
-          branch="release/website-wasm-$VERSION"
-          if gh pr view "$branch" --json state --jq .state | grep -qx OPEN; then exit 0; fi
-          git switch -c "$branch"
-          git config user.name github-actions
-          git config user.email github-actions@users.noreply.github.com
-          git add website/package.json website/package-lock.json
-          git commit -m "chore(website): pin browser renderer $VERSION"
-          git push origin "$branch"
-          gh pr create --base main --head "$branch" --title "chore(website): pin browser renderer $VERSION" --body "Pins the public archive verified by the production Next.js browser checks."
