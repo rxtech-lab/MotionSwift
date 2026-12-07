@@ -17,3 +17,56 @@ Set `BENCHMARK_SITE_URL` to the public production origin and `BENCHMARK_UPLOAD_T
 The **Publish benchmarks** workflow runs from the default branch. Its manual dispatch accepts the original benchmark run ID and attempt for replay. The raw `bench-results` artifact lasts 30 days and the attempt-specific report lasts 90 days. Temporary failures retry, and each comment reconciliation reads the current GitHub head and stored winner inside its per-PR concurrency group.
 
 Run `npm test` for the collector, publisher and transaction checks. Run `npm run build`, install Chromium with `npx playwright install chromium`, then run `npm run test:browser` for the production HTTP and browser checks. The browser suite uses its own temporary database and local GitHub responses. `BROWSER_CHANNEL=chrome` uses an installed Chrome. Screenshots are written to `test-results/`. A summary database query emits `benchmark.summary.query` in server logs.
+
+## Browser editor
+
+Open `/examples` to create a personal copy of Pulse or Title, start a blank project, or reopen a saved project. The editor at `/editor/<id>` saves project revisions on this device and imports videos into IndexedDB. Clearing site data removes local projects and their media.
+
+Flowcy sign-in uses the existing MotionSwift Studio OAuth client and website database. Migration `002_editor_sessions.sql` adds the pending sign-in and encrypted session tables. Set the server-only `FLOWCY_CLIENT_ID`, `FLOWCY_CLIENT_SECRET`, `EDITOR_SESSION_KEY` (32 random bytes in base64) and `EDITOR_SITE_URL` (the exact origin). Register `/api/flowcy/callback` on each origin. Local development uses `http://localhost:3000` and the canonical website uses `https://www.motionswift.dev`.
+
+The build copies the installed WASM package into `public/motionswift/<version>/`. After building the site, run `npm run test:editor` to exercise the gallery, preview, local recovery, WebMCP tools and a simulated Flowcy account. From the repository root, run `EDITOR_BROWSERS=chromium,webkit node website/test/package-smoke.mjs <absolute-archive-path>` to compare a clean production application against native CPU frames. The release workflow repeats this check against the exact public npm version.
+
+## Studio WebMCP for coding agents
+
+Use Google Chrome 150 or later, Node.js 22.13 or a later 22.x release, and a Studio build that includes WebMCP. Chrome DevTools MCP launches Chrome with WebMCP enabled and lets the agent call tools in the open editor tab. Use `http://localhost:3000` for local development or the HTTPS origin of your deployment. [Chrome DevTools WebMCP guide](https://developer.chrome.com/docs/devtools/agents/webmcp-debugging)
+
+### Claude Code
+
+Run this from the workspace where you use Claude Code.
+
+```sh
+claude mcp add --transport stdio --scope local motionswift-studio -- \
+  npx -y chrome-devtools-mcp@latest --categoryExperimentalWebmcp --chromeArg=--enable-features=WebMCP
+claude mcp list
+```
+
+Start a new Claude Code session after adding the server. [Claude Code MCP setup](https://code.claude.com/docs/en/mcp)
+
+### Codex
+
+```sh
+codex mcp add motionswift-studio -- \
+  npx -y chrome-devtools-mcp@latest --categoryExperimentalWebmcp --chromeArg=--enable-features=WebMCP
+codex mcp list
+```
+
+Start a new Codex session after adding the server. In other stdio MCP clients, set the command to `npx` and use the same arguments from `-y` onward. [Codex MCP setup](https://developers.openai.com/codex/mcp)
+
+### Use Studio from the agent
+
+For a first run, start the local website using the instructions above and give the agent this prompt.
+
+> Use Chrome DevTools MCP to open `http://localhost:3000/editor/new?example=Title`. Once the Studio editor opens, use `list_webmcp_tools` on that page. Call `motionswift_get_project` and tell me the current title and how many frames the project has.
+
+Call Studio tools through `execute_webmcp_tool` with the editor's `pageId`, the Studio `toolName`, and the arguments as a JSON string in `input`. To work on an existing project, open it from `/examples` in Chrome launched by the bridge. Projects are stored in the Chrome profile and site origin where they were created.
+
+| Studio tool | Arguments and behavior |
+| --- | --- |
+| `motionswift_get_project` | `{}` inspects the playhead's scene. Pass `sceneId` to inspect another scene. The result includes scene and layer IDs, frame ranges, the project revision, and save status. |
+| `motionswift_seek` | Pass `frame` as a zero-based project frame to pause playback and move the preview. |
+| `motionswift_apply_scene_edit` | Pass `projectId`, `expectedRevision`, and an `operations` array. The advertised schema covers scene creation and settings, text, layer position, timing, entrance effects, and removal. The editor applies the batch as one undoable edit. |
+| `motionswift_undo` | Pass `projectId` and `expectedRevision` to undo the latest edit in the editor tab. |
+
+Supply the actual IDs and latest revision from the tool results when editing or undoing. A title edit uses `{"projectId":"<project ID>","expectedRevision":0,"operations":[{"op":"set_text","layerId":"<layer ID>","text":"Opening titles"}]}`. Project frames are global and layer `from` values are scene-relative. Use `motionswift_get_project` to confirm `saveStatus` is `saved` after edits.
+
+If the tool list is empty, verify the page is an open `/editor/<id>` project, then list again after the editor has loaded. If the bridge lacks `list_webmcp_tools`, check the MCP server arguments. If `document.modelContext` is missing in the editor's DevTools console, check Chrome's version and launch flags. [Chrome DevTools MCP configuration](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/configuration.md)

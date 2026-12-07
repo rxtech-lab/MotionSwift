@@ -8,8 +8,9 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomBytes} from 'node:crypto';
 import {setTimeout as pause} from 'node:timers/promises';
-import {chromium} from '@playwright/test';
+import {chromium,expect} from '@playwright/test';
 import {createClient} from '@libsql/client';
+import {checkShowcase} from './editor-checks/showcase.mjs';
 import {fixture,mainFixture,pullInfo,repo,sha} from './fixtures.mjs';
 
 const cwd = fileURLToPath(new URL('../',import.meta.url));
@@ -97,20 +98,38 @@ try {
   pull=pullInfo();
   await staticPage.goto(url + '/runs/8101-1');
   assert.match(await staticPage.locator('body').innerText(),/Unavailable · No artifact/);
+  const runSections = staticPage.getByRole('navigation',{name:'Run sections'});
+  assert.deepEqual(await runSections.getByRole('link').allTextContents(),['Overview','Details','Timings','History']);
+  for (const section of await runSections.getByRole('link').all()) {
+    const anchor = await section.getAttribute('href');
+    assert.equal(await staticPage.locator(anchor).count(),1);
+    await section.click();
+    assert.equal(new URL(staticPage.url()).hash,anchor);
+  }
   await noJS.close();
 
-  const desktop=await browser.newContext({viewport:{width:1320,height:920},permissions:['clipboard-read','clipboard-write']});
+  const desktop=await browser.newContext({viewport:{width:1320,height:920},colorScheme:'light',permissions:['clipboard-read','clipboard-write']});
   const page=await desktop.newPage();
   await page.goto(url);
-  const video=page.locator('video');
-  await video.evaluate(async v=>{await v.play();});
-  await page.waitForFunction(()=>document.querySelector('video').currentTime > .5);
-  assert.equal(await video.evaluate(v=>v.duration),5);
-  await video.evaluate(v=>{v.pause();v.currentTime=2.5;});
-  await page.waitForFunction(()=>!document.querySelector('video').seeking);
+  const nav=page.getByRole('navigation',{name:'Primary'});
+  const icon=await page.locator('link[rel="icon"]').getAttribute('href');
+  assert.equal(await nav.locator('img').getAttribute('src'),icon);
+  assert.equal(await nav.locator('img').evaluate(img=>img.naturalWidth),96);
+  await page.getByRole('button',{name:'Switch to dark mode'}).click();
+  // The hero keeps moving past its original 180-frame endpoint.
+  await page.waitForFunction(()=>Number(document.querySelector('figcaption')?.innerText.match(/frame (\d+)/)?.[1]) > 180);
+  await page.getByRole('button',{name:'Pause animation'}).click();
+  await page.getByRole('button',{name:'Switch to light mode'}).waitFor();
+  await page.mouse.move(0,0);
   await page.screenshot({path:path.join(screenshots,'landing.png')});
-  await page.getByRole('link',{name:'View benchmarks'}).click();
+  await checkShowcase(page,url,screenshots);
+  await nav.getByRole('link',{name:'Benchmarks'}).click();
+  await page.getByRole('button',{name:'Switch to light mode'}).waitFor();
+  assert.deepEqual(await nav.getByRole('link').allTextContents(),['MotionSwift','Benchmarks','Install','Examples','GitHub','Open in Studio']);
+  await page.screenshot({path:path.join(screenshots,'benchmarks.png')});
   await page.getByRole('link',{name:report.title}).click();
+  assert.equal(await nav.getByRole('link',{name:'Install'}).getAttribute('href'),'/#install');
+  await page.screenshot({path:path.join(screenshots,'run-navigation.png')});
   await page.getByRole('link',{name:'Compare runs'}).click();
   const link=url + '/compare?baseline=8100-1&candidate=8103-2';
   assert.equal(page.url(),link);
@@ -155,7 +174,14 @@ try {
   assert.match(await tablet.locator('.workload-row').nth(1).innerText(),/0 ms[\s\S]*2 ms slower/);
   assert.equal(await tablet.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth),true);
   await tablet.screenshot({path:path.join(screenshots,'comparison-phone.png'),fullPage:true});
-  console.log('No-JavaScript PR, previews, video playback, timing detail, swapped and shared comparisons, mouse, touch, keyboard and phone checks passed');
+  await tablet.goto(url+'/editor/new?example=BackgroundAurora');
+  const title=tablet.locator('.ms-showcase-frame').getByText('AURORA',{exact:true});
+  await title.tap();await title.tap();
+  const inline=tablet.getByRole('textbox',{name:'Edit text on canvas'});
+  await expect(inline).toBeFocused();
+  await inline.fill('Aurora on touch');await inline.press('Enter');
+  await expect(tablet.locator('.ms-showcase-frame')).toContainText('Aurora on touch');
+  console.log('No-JavaScript PR, previews, site icon, persistent theme, timing detail, swapped and shared comparisons, mouse, touch, keyboard and phone checks passed');
 } catch (error) {console.error(logs, 'Server exit', child.exitCode, child.signalCode);throw error;}
 finally {
   if (browser) await browser.close();

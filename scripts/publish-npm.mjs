@@ -14,7 +14,7 @@ async function lookup(name, version) {
   return metadata.dist.integrity;
 }
 
-export async function release(version, digests, publish, read = lookup, wait = delay) {
+export async function release(version, digests, publish, read = lookup, wait = delay, names = packages) {
   async function matches(name) {
     const integrity = await read(name, version);
     if (integrity === null) return false;
@@ -31,10 +31,10 @@ export async function release(version, digests, publish, read = lookup, wait = d
     }
     throw new Error(`Registry did not serve @motionswift/${name}@${version} within the propagation window`);
   }
-  for (const name of packages.slice(1)) await ensurePublished(name);
-  for (const name of packages.slice(1)) await confirm(name);
-  await ensurePublished('cli');
-  await confirm('cli');
+  for (const name of names.slice(1)) await ensurePublished(name);
+  for (const name of names.slice(1)) await confirm(name);
+  await ensurePublished(names[0]);
+  await confirm(names[0]);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

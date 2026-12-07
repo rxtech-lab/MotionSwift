@@ -1,0 +1,195 @@
+{
+  "info": {
+    "name": "MotionSwift browser account contract",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Runs against the production Next.js test server and its local Flowcy fixture."
+  },
+  "item": [
+    {
+      "name": "Account session is required",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{site}}"
+          }
+        ],
+        "url": "{{site}}/api/v1/subscriptions"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+              "const data = pm.response.json();",
+              "pm.test('Signed out', () => pm.expect(data).to.eql({code:'signed_out'}));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Subscription exposes only the tier",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "ms_editor_session={{fixtureSession}}"
+          },
+          {
+            "key": "Origin",
+            "value": "{{site}}"
+          }
+        ],
+        "url": "{{site}}/api/v1/subscriptions"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "const data = pm.response.json();",
+              "pm.test('Plus tier', () => pm.expect(data).to.eql({tier:'plus'}));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Three redacted allowance windows",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "ms_editor_session={{fixtureSession}}"
+          },
+          {
+            "key": "Origin",
+            "value": "{{site}}"
+          }
+        ],
+        "url": "{{site}}/api/v1/agent/usage"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "const data = pm.response.json();",
+              "pm.test('Windows in display order', () => pm.expect(data.meters.map(m => m.window)).to.eql(['5h','7d','30d']));",
+              "pm.test('Finite, unlimited and zero allowance', () => pm.expect(data.meters.map(m => m.state || m.percent)).to.eql([40,'unlimited','no_allowance']));",
+              "pm.test('No monetary fields', () => data.meters.forEach(m => pm.expect(Object.keys(m).filter(k => !['window','percent','state','resetsAt'].includes(k))).to.eql([])));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Model catalog excludes prices",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "ms_editor_session={{fixtureSession}}"
+          },
+          {
+            "key": "Origin",
+            "value": "{{site}}"
+          }
+        ],
+        "url": "{{site}}/api/v1/agent/models"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "const data = pm.response.json();",
+              "pm.test('Public model fields', () => pm.expect(data.models[0]).to.have.all.keys('id','name'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Subscribed account cannot start another checkout",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "ms_editor_session={{fixtureSession}}"
+          },
+          {
+            "key": "Origin",
+            "value": "{{site}}"
+          }
+        ],
+        "url": "{{site}}/api/v1/subscriptions/checkout"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+              "const data = pm.response.json();",
+              "pm.test('Already subscribed', () => pm.expect(data.code).to.eql('already_subscribed'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "No model invocation for empty messages",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "ms_editor_session={{fixtureSession}}"
+          },
+          {
+            "key": "Origin",
+            "value": "{{site}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{site}}/api/v1/agent/chat",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"messages\":[],\"tools\":[]}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+              "const data = pm.response.json();",
+              "pm.test('Invalid chat input', () => pm.expect(data.code).to.eql('invalid_chat'));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

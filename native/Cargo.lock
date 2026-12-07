@@ -237,6 +237,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "motionswift-browser"
+version = "0.1.0"
+
+[[package]]
 name = "motionswift-native"
 version = "0.1.0"
 dependencies = [

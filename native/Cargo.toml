@@ -1,3 +1,8 @@
+[workspace]
+members = ["browser"]
+default-members = ["."]
+resolver = "2"
+
 [package]
 name = "motionswift-native"
 version = "0.1.0"
