@@ -10,7 +10,7 @@ Under its per-PR writer lock, the publisher posts the current GitHub head, title
 
 ## Deploy and verify
 
-Set the Vercel project's root directory to `website` and enable **Include source files outside of the Root Directory in the Build Step**. Give Production and Preview separate Turso databases using `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`. Local configuration also accepts `DATABASE_URL` and `TURSO_TOKEN`. Vercel applies the versioned migrations before each build.
+Set the Vercel project's root directory to `website` and enable **Include source files outside of the Root Directory in the Build Step** and **System Environment Variables**. Configure `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in Production. Use a separate Turso database in Preview to enable benchmark reports and Flowcy sessions. Local configuration also accepts `DATABASE_URL` and `TURSO_TOKEN`. Vercel applies versioned migrations before builds with a configured database. Preview deployments without a database can build the landing page and local Studio.
 
 Set `BENCHMARK_SITE_URL` to the public production origin and `BENCHMARK_UPLOAD_TOKEN` to a dedicated random secret in Vercel Production. Configure the matching GitHub Actions secret, then set the repository variable `BENCHMARK_SITE_URL` after the deployment is healthy. Preview uploads, if enabled, use their own secret. Stable PR pages read the current head from GitHub. An optional server-side `GITHUB_READ_TOKEN` raises the GitHub API rate limit.
 

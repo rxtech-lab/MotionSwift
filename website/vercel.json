@@ -1,5 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
-  "buildCommand": "npm run migrate && npm run build"
+  "buildCommand": "npm run migrate -- --allow-unconfigured-preview && npm run build"
 }
