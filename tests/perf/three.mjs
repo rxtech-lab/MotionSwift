@@ -11,6 +11,7 @@ import {spawnSync} from 'node:child_process';
 import {root, testRoot, nativeBin, writeJSON} from '../tools/common.mjs';
 import {threeManifest, threeProject, threePins} from '../tools/three-common.mjs';
 import {median, geometricMean} from './metrics.mjs';
+import {checkpoint} from './report-capture.mjs';
 
 const ENGINES = {cpu: ['cpu', 'software'], gpu: ['gpu', 'software'], 'gpu-shared': ['gpu', 'videotoolbox-shared']};
 const options = {out: path.join(root, 'tests/reports/bench/three'), runs: '1', warmup: '1', tiers: threeManifest.benchmark.tiers.map(tier => tier.id).join(','),
@@ -60,6 +61,9 @@ function ssim(reference, candidate) {
 }
 
 const results = [];
+const environment = {schema: 1, date: new Date().toISOString(), pins: threePins(), cores, concurrency: cores, runs, warmup,
+  machine: {platform: process.platform, arch: process.arch, cpu: os.cpus()[0]?.model,
+    cores: os.cpus().length, memoryGB: Math.round(os.totalmem() / 2 ** 30)}};
 let failed = false;
 try {
   for (const tier of tiers) {
@@ -91,6 +95,7 @@ try {
           if (!unavailable) failed = true;
           console.error(`${id} ${tier.id} ${engine}: ${error.message || error}`);
         }
+        checkpoint(out, {...environment, results});
       }
       const reference = record.engines.remotion;
       for (const engine of engines.filter(name => name !== 'remotion')) {
@@ -117,9 +122,7 @@ try {
 
 const speedups = Object.fromEntries(engines.filter(name => name !== 'remotion').map(engine => [engine,
   geometricMean(results.flatMap(record => record.engines?.[engine]?.parity ? [record.engines[engine].speedup] : []))]));
-const report = {schema: 1, date: new Date().toISOString(), pins: threePins(), cores, concurrency: cores, runs, warmup,
-  gate: {minSSIM, minSpeedup, enforced: !flags.has('report-only')}, machine: {platform: process.platform, arch: process.arch,
-    cpu: os.cpus()[0]?.model, cores: os.cpus().length, memoryGB: Math.round(os.totalmem() / 2 ** 30)},
+const report = {...environment, gate: {minSSIM, minSpeedup, enforced: !flags.has('report-only')},
   pass: !failed, geometricMeanSpeedup: speedups,
   results: results.map(record => record.engines ? {...record, engines: Object.fromEntries(Object.entries(record.engines)
     .map(([name, value]) => [name, {...value, video: undefined}]))} : record)};

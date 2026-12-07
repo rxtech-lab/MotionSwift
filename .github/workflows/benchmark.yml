@@ -1,5 +1,12 @@
 name: Benchmark
+# GitHub retains this event-time identity even for fork PRs and attempts with no artifact.
+run-name: >-
+  ${{ github.event_name == 'pull_request' &&
+      format('bench/pr/{0}/{1}/{2} {3}', github.event.number, github.event.pull_request.base.sha, github.sha, github.event.pull_request.title) ||
+      format('bench/main/{0}/{1}', github.event.before, github.sha) }}
 on:
+  push:
+    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened]
 permissions:
@@ -51,7 +58,7 @@ jobs:
         run: |
           run_id=$(gh run list --workflow benchmark.yml --branch main --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId')
           if [ -n "$run_id" ] && [ "$run_id" != null ]; then
-            gh run download "$run_id" --name bench-results --dir "$RUNNER_TEMP/motionswift-baseline-$GITHUB_RUN_ID-${{ matrix.id }}"
+            gh run download "$run_id" --name bench-results --dir "$RUNNER_TEMP/motionswift-baseline-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-${{ matrix.id }}"
           fi
       - name: Measure render throughput and check video parity
         if: matrix.id == 'short' || matrix.id == 'sustained'
@@ -61,7 +68,7 @@ jobs:
           BENCH_BASELINE: ${{ matrix.baseline }}
         run: |
           args=()
-          baseline="$RUNNER_TEMP/motionswift-baseline-$GITHUB_RUN_ID-${{ matrix.id }}/$BENCH_BASELINE"
+          baseline="$RUNNER_TEMP/motionswift-baseline-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-${{ matrix.id }}/$BENCH_BASELINE"
           if [ -f "$baseline" ]; then args+=(--baseline "$baseline"); fi
           node tests/perf/bench.mjs --allow-unavailable-hardware --config "$BENCH_CONFIG" --out "$BENCH_OUT" --work-dir "$RUNNER_TEMP" "${args[@]}"
       - name: Benchmark actual Test Film project (full clip)
@@ -83,17 +90,20 @@ jobs:
         if: always()
         env:
           BENCH_OUT: ${{ matrix.out }}
-        run: cat "$BENCH_OUT/summary.md" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "${{ job.status }}" > "$BENCH_OUT/suite-status.txt"
+          cat "$BENCH_OUT/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: bench-${{ matrix.id }}
           path: tests/reports/bench/
           if-no-files-found: error
+          overwrite: true
           retention-days: 30
   lyric-render:
     name: Lyric preview vs main
-    if: github.base_ref == 'main'
+    if: github.event_name == 'push' || github.base_ref == 'main'
     runs-on: [self-hosted, macOS, ARM64, ui-tests]
     # Each revision renders six full runs per workload, including the warmup.
     timeout-minutes: 120
@@ -103,11 +113,12 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: Resolve main revision from the tested merge
+      - name: Resolve the event's reference revision
+        env:
+          REFERENCE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          main_sha=$(git rev-parse --verify 'HEAD^1')
-          echo "MAIN_SHA=$main_sha" >> "$GITHUB_ENV"
+          echo "MAIN_SHA=$REFERENCE_SHA" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.MAIN_SHA }}
@@ -142,6 +153,7 @@ jobs:
           if [ ! -f "$out/summary.md" ]; then
             printf '%s\n' '## Lyric preview regression guard' '' '❌ Setup or build failed before measurement. See the workflow logs.' > "$out/summary.md"
           fi
+          echo "${{ job.status }}" > "$out/suite-status.txt"
           cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
@@ -149,6 +161,7 @@ jobs:
           name: bench-lyrics
           path: tests/reports/bench/
           if-no-files-found: error
+          overwrite: true
           retention-days: 30
       - name: Remove temporary probe builds
         if: always()
@@ -161,19 +174,19 @@ jobs:
       contents: read
     timeout-minutes: 120
     env:
-      BASE_SHA: ${{ github.event.pull_request.base.sha }}
-      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
         with:
-          repository: ${{ github.event.pull_request.head.repo.full_name }}
-          ref: ${{ github.event.pull_request.head.sha }}
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: head
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.event.pull_request.base.sha || github.event.before }}
           path: base
           persist-credentials: false
       - uses: actions/setup-node@v7
@@ -239,6 +252,7 @@ jobs:
           name: remotion-compatibility
           path: ${{ runner.temp }}/compatibility
           if-no-files-found: warn
+          overwrite: true
           retention-days: 30
   benchmark:
     name: benchmark
@@ -248,20 +262,19 @@ jobs:
     permissions:
       contents: read
       actions: read
-      pull-requests: write
     steps:
       - uses: actions/checkout@v7
         with:
           # Read the same catalog as the collector, including when the target branch has moved.
-          repository: ${{ github.event.pull_request.head.repo.full_name }}
-          ref: ${{ github.event.pull_request.head.sha }}
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v8
         id: render-download
         continue-on-error: true
         with:
           # A retry can also see its previous combined report.
-          pattern: 'bench-!(results)'
+          pattern: 'bench-@(short|sustained|test-film|three|lyrics)'
           merge-multiple: true
           path: tests/reports/bench
       - uses: actions/download-artifact@v8
@@ -280,15 +293,17 @@ jobs:
           gh run view "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --attempt "$GITHUB_RUN_ATTEMPT" --json jobs \
             --jq '.jobs[] | select(.name == "Packaged CLI on open-source Remotion projects") | "conclusion=" + .conclusion' >> "$GITHUB_OUTPUT"
       - name: Combine all benchmark tables
+        id: combine
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CAPTURE_REPORT: 'true'
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           COMPATIBILITY_RESULT: ${{ steps.compatibility-status.outputs.conclusion || needs.compatibility.result }}
           COMPATIBILITY_DOWNLOAD: ${{ steps.compatibility-download.outcome }}
           RENDER_DOWNLOAD: ${{ steps.render-download.outcome }}
           MEASUREMENT_RESULT: ${{ needs.measure.result }}
           LYRIC_RESULT: ${{ needs.lyric-render.result }}
-          LYRIC_REQUIRED: ${{ github.base_ref == 'main' }}
+          LYRIC_REQUIRED: ${{ github.event_name == 'push' || github.base_ref == 'main' }}
         run: node tests/perf/combine-summaries.mjs
       - name: Combined job summary
         run: cat tests/reports/bench/summary.md >> "$GITHUB_STEP_SUMMARY"
@@ -297,38 +312,16 @@ jobs:
         with:
           name: bench-results
           path: tests/reports/bench/
+          overwrite: true
           retention-days: 30
-      - uses: actions/github-script@v9
-        if: >-
-          !cancelled() && github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+      - name: Retain the immutable publisher input for this attempt
+        uses: actions/upload-artifact@v7
+        if: always() && steps.combine.outputs.report_ready == 'true'
         with:
-          script: |
-            const fs = require('fs');
-            const report = 'tests/reports/bench/comment.md';
-            const summary = fs.readFileSync(fs.existsSync(report) ? report : 'tests/reports/bench/summary.md', 'utf8');
-            const marker = '<!-- motionswift-bench -->';
-            // GitHub limits comment bodies; preserve the comparison table and artifact link.
-            const raw = summary.indexOf('<details>');
-            const body = summary.length > 60000
-              ? summary.slice(0, raw >= 0 ? raw : 58000) + '\nFull raw runs: bench-results artifact.\n'
-              : summary;
-            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            const linkedBody = `${body}\n[Full report and logs](${runUrl})`;
-            if (!body.startsWith(marker)) throw new Error('Unexpected benchmark report');
-            const issue_number = context.payload.pull_request?.number;
-            if (!Number.isInteger(issue_number) || issue_number <= 0) {
-              throw new Error('Missing pull request number in benchmark event payload');
-            }
-            const comments = await github.paginate(github.rest.issues.listComments, {
-              ...context.repo, issue_number, per_page: 100
-            });
-            const previous = comments.find(c => c.user.type === 'Bot' && c.body?.startsWith(marker));
-            if (previous) {
-              await github.rest.issues.updateComment({...context.repo, comment_id: previous.id, body: linkedBody});
-            } else {
-              await github.rest.issues.createComment({...context.repo, issue_number, body: linkedBody});
-            }
+          name: benchmark-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: tests/reports/bench/report.json
+          if-no-files-found: error
+          retention-days: 90
       - name: Require all benchmark jobs to pass
         if: always()
         run: |
