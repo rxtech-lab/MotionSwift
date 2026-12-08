@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
@@ -99,6 +100,33 @@ export async function flowcyFixture({appTurn}={}) {
       if(completions) choice({role:'assistant'});
       const finish=message=>event({type:'tool-call',id:'finish-change',name:'finish',arguments:{message}});
       const edit=(id,files)=>({type:'tool-call',id,name:'edit_remotion_files',arguments:{files}});
+      const last=turn.messages.at(-1);
+      const frameTool=turn.tools.some(tool=>(tool.function?.name ?? tool.name)==='review_frame');
+      if (frameTool && !completions && last.role==='user' && Array.isArray(last.content)) {
+        const images=last.content.filter(part=>part.type==='image');
+        const requested=last.content[0].text==='Frame 17';
+        assert.equal(images.length,requested ? 1 : 3);
+        for (const part of images) assert.match(part.image,/^data:image\/jpeg;base64,\/9j\//);
+        if (requested) {
+          const output=turn.messages.at(-2).content[0];
+          assert.deepEqual(output.output.value,{frame:17,rendered:true});
+          event({type:'text',text:'Frame 17 shows the title inside the canvas.'});
+        } else if (state.mode==='summary-error') event({type:'error'});
+        else if (appTurn) event({type:'tool-call',name:'review_frame',id:'review-extra',arguments:{frame:17}});
+        else event({type:'text',text:'The sampled title stays legible through the closing frame.'});
+        event({type:'finish'});
+        res.end();return;
+      }
+      if (frameTool && (last.content==='Inspect frame 17' || state.mode==='inspect')) {
+        event({type:'tool-call',name:'review_frame',id:'read-frame',arguments:{frame:17}});
+        event({type:'finish'});
+        res.end();return;
+      }
+      if (appTurn && last.role==='tool' && typeof last.content==='string' && last.content.includes('"decision":"Apply"')) {
+        event({type:'text',text:'Your reviewed design is applied.'});
+        event({type:'finish'});
+        res.end();return;
+      }
       if (appTurn && turn.tools.some(tool => (tool.function?.name ?? tool.name) === 'ask_question')) {
         for (const output of await appTurn(turn)) event(output);
         event({type:'finish'});

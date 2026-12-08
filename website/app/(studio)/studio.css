@@ -37,10 +37,14 @@
 .ms-previous-chats{display:grid;gap:6px;max-height:min(40svh,280px);overflow:auto;list-style:none;margin:14px 0 0;padding:0}
 .ms-previous-chats li{min-width:0}
 .ms-previous-chats button{width:100%;justify-content:flex-start}
+.ms-previous-chats button:has(small){display:grid;justify-items:start;gap:2px;text-align:left}
+.ms-previous-chats button[aria-current]{background:var(--selection)}
 .ms-previous-chats span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ms-conversation{position:relative;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-anchor:none;overscroll-behavior:contain;scrollbar-width:thin;padding:18px 17px}
 .ms-chat-empty{margin:4px 0 15px}.ms-chat-empty h3{font-size:16px;color:var(--foreground)}
 .ms-chat-empty p{margin-top:6px;color:var(--muted-foreground);font-size:13px}
+.ms-chat-suggestions{display:grid;gap:6px;margin-top:12px}
+.ms-studio .ms-chat-suggestions button{justify-content:flex-start;text-align:left;font-weight:500;background:transparent}
 .ms-turn{display:flex;flex-direction:column;align-items:stretch;gap:12px;margin-bottom:25px;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
 .ms-turn:last-child{min-height:100%;margin-bottom:0}
 .ms-user-prompt{align-self:flex-end;max-width:90%;padding:10px 13px;border-radius:13px 13px 4px 13px;background:var(--secondary);color:var(--foreground);white-space:pre-wrap}
@@ -86,6 +90,7 @@
 .ms-source-code{margin:0;max-height:min(55svh,480px);overflow:auto;border:1px solid var(--border);padding:10px;border-radius:6px;background:var(--background);font:12px/1.55 var(--font-mono,monospace)}
 .ms-dialog:has(.ms-source-content){width:min(720px,calc(100% - 32px))}
 .ms-chat-footer{flex:none;padding:9px 12px 12px;display:grid;gap:9px;background:var(--card)}
+.ms-chat-footer .ms-chat-hint{padding:4px 2px;color:var(--muted-foreground);font-size:12px}
 .ms-chat .ms-account-action,.ms-chat .ms-entitlement button{justify-self:start;min-height:30px;margin:0;background:var(--secondary);border:1px solid var(--input);color:var(--foreground);font-size:12px;text-decoration:none}
 .ms-chat .ms-account-action:hover,.ms-chat .ms-entitlement button:hover{background:var(--accent)}.ms-entitlement{padding:2px 3px;display:grid;justify-items:start;gap:6px}.ms-entitlement p{color:var(--muted-foreground);font-size:12px}
 .ms-chat .ms-chat-error{margin:0;padding:8px 10px;border:1px solid var(--destructive);border-radius:8px;background:color-mix(in srgb, var(--destructive) 14%, var(--card));color:var(--foreground);font-size:12px}
@@ -254,7 +259,7 @@ html:has(.ms-studio-app),body:has(.ms-studio-app){height:100%;overflow:hidden;ov
 .ms-layer-menu .ms-layer-menu-delete{color:var(--destructive)}
 
 .ms-studio-app .ms-chat{align-self:stretch;position:static;height:auto;min-height:0;top:auto;border-left:1px solid var(--border)}
-.ms-studio-app .ms-chat-head{height:var(--panel-head);padding:0 8px 0 12px;color:var(--muted-foreground)}
+.ms-studio-app .ms-chat-head{height:var(--panel-head,38px);padding:0 8px 0 12px;color:var(--muted-foreground)}
 .ms-studio-app .ms-chat-head h2{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted-foreground)}
 
 
@@ -339,8 +344,7 @@ html:has(.ms-studio-app),body:has(.ms-studio-app){height:100%;overflow:hidden;ov
 .ms-app-visitor { max-width: 76rem; }
 .ms-app-heading { display:flex; flex-wrap:wrap; gap:1rem; align-items:end; justify-content:space-between; margin-bottom:1.5rem; }
 .ms-app-heading h1 { font-size:clamp(2rem, 4vw, 3.4rem); line-height:1.15; margin:.3rem 0; letter-spacing:-.045em; font-weight:650; }
-.ms-app-heading p:not(.ms-app-step), .ms-app-chat > p, .ms-app-profile span { color:var(--muted-foreground); }
-.ms-app-author { display:grid; grid-template-columns:minmax(15rem,.85fr) minmax(0,2.3fr); gap:1rem; align-items:start; }
+.ms-app-heading p:not(.ms-app-step), .ms-app-profile span { color:var(--muted-foreground); }
 .ms-app-runner { display:grid; grid-template-columns:minmax(13rem,.8fr) minmax(0,1.7fr); gap:1rem; align-items:start; }
 .ms-app-panel { display:grid; gap:1rem; padding:1.2rem; background:var(--card); border:1px solid var(--border); border-radius:14px; }
 .ms-app-panel h2 { display:flex; gap:.5rem; align-items:center; font-size:1.12rem; font-weight:650; }
@@ -351,7 +355,7 @@ html:has(.ms-studio-app),body:has(.ms-studio-app){height:100%;overflow:hidden;ov
   width:100%; color:var(--foreground); background:var(--background); border:1px solid var(--border); border-radius:7px; padding:.56rem .68rem;
 }
 .ms-app-actions { display:flex; gap:.55rem; flex-wrap:wrap; align-items:center; }
-.ms-app-workspace button:not(.ms-primary,.ms-notice button), .ms-app-dialog-stack button {
+.ms-app-workspace button:not(.ms-primary,.ms-send,.ms-notice button), .ms-app-dialog-stack button {
   border:1px solid var(--border); background:var(--background); color:var(--foreground); padding:.45rem .75rem;
   border-radius:7px; font-size:.85rem; cursor:pointer;
 }
@@ -362,7 +366,7 @@ html:has(.ms-studio-app),body:has(.ms-studio-app){height:100%;overflow:hidden;ov
 .ms-app-workspace button:focus-visible, .ms-app-workspace a:focus-visible { outline:2px solid var(--brand); outline-offset:2px; }
 .ms-app-choices { display:grid; gap:.45rem; min-width:0; }
 .ms-app-choices legend { margin-bottom:.55rem; font-size:.85rem; }
-.ms-app-panel .ms-app-choices label { display:flex; border:1px solid var(--border); border-radius:7px; padding:.55rem; align-items:start; gap:.55rem; }
+.ms-app-question .ms-app-choices label { display:flex; border:1px solid var(--border); border-radius:7px; padding:.55rem; align-items:start; gap:.55rem; }
 .ms-studio .ms-app-choices input:is([type=radio],[type=checkbox]) {
   width:1rem; height:1rem; min-height:0; flex:none; padding:0; margin-top:.2rem; accent-color:var(--brand);
 }
@@ -374,17 +378,10 @@ html:has(.ms-studio-app),body:has(.ms-studio-app){height:100%;overflow:hidden;ov
 .ms-app-preview { min-width:0; }
 .ms-app-transport { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:.75rem; padding:.65rem .25rem; font-size:.8rem; }
 .ms-app-transport input, .ms-app-panel input[type=range] { width:100%; accent-color:var(--brand); }
-.ms-app-transcript { display:grid; gap:.55rem; max-height:15rem; overflow:auto; overflow-wrap:anywhere; font-size:.88rem; }
-.ms-app-transcript:empty { display:none; }
-.ms-app-user, .ms-app-proposal { background:var(--accent); padding:.65rem; border-radius:7px; }
-.ms-app-proposal { display:grid; gap:.55rem; }
-.ms-app-operation { position:sticky; top:0; border:1px solid var(--border); border-radius:7px; background:var(--accent); padding:.6rem; }
-.ms-app-saved { border:1px solid var(--border); border-radius:8px; padding:.7rem; margin-bottom:1rem; }
-.ms-app-saved ul { display:grid; gap:.45rem; padding:.5rem; }
-.ms-app-saved a { text-decoration:underline; }
-@media (max-width: 1020px) {
-  .ms-app-author { grid-template-columns:1fr; }
+.ms-app-question, .ms-app-proposal {
+  display:grid; gap:.65rem; padding:12px; border:1px solid var(--border); border-radius:9px; background:var(--secondary);
 }
+.ms-app-operation { position:sticky; top:0; border:1px solid var(--border); border-radius:7px; background:var(--accent); padding:.6rem; }
 @media (max-width: 640px) {
   .ms-app-runner { grid-template-columns:1fr; }
 }
@@ -400,3 +397,215 @@ html:has(.ms-studio-app),body:has(.ms-studio-app){height:100%;overflow:hidden;ov
 .ms-inspector-settings [role=alert], .ms-settings-config [role=alert] { color:var(--destructive); }
 .ms-dialog:has(.ms-settings-config) { width:min(640px,calc(100% - 32px)); }
 .ms-settings-config textarea { font:12px var(--font-mono); resize:vertical; }
+
+/* ── App Studio workspace: shares the Video Studio shell, panels scroll internally ── */
+.ms-app-thumb{position:absolute;inset:0;display:grid;place-items:center;background:#0a0b10}
+.ms-app-thumb canvas{width:100%;height:100%;object-fit:contain}
+.ms-app-thumb>span{position:absolute;inset:auto 0 0;padding:10px 12px;font:600 13px var(--font-mono);color:#effff3;background:linear-gradient(transparent,#0009)}
+.ms-app-thumb-empty{color:var(--muted-foreground);background:radial-gradient(circle at 50% 40%,color-mix(in srgb,var(--brand) 16%,transparent),transparent 65%),var(--card)}
+.ms-app-thumb-empty svg{width:26px;height:26px}
+.ms-app-badge{position:absolute;top:8px;left:8px;display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;background:#000a;color:#fff;font-size:11px;backdrop-filter:blur(6px)}
+.ms-app-template-thumb{display:grid;place-items:center;font:800 18px var(--font-mono);letter-spacing:.06em}
+.ms-app-template-thumb[data-template=neon]{background:#0c071c;color:#fff0fa;text-shadow:0 0 6px #fc65b9,0 0 16px #fc65b9}
+.ms-app-template-thumb[data-template=wrap]{background:#081610;color:#8cf5ae;font-size:20px}
+
+.ms-app-editor .ms-workspace{grid-template-columns:var(--left,240px) minmax(0,1fr) var(--right,340px)}
+.ms-app-controls .ms-panel-head h2{margin-right:auto}
+.ms-app-step-count{font:11px var(--font-mono);color:var(--muted-foreground)}
+.ms-studio-app .ms-app-panel{display:grid;gap:12px;padding:14px 12px;background:none;border:0;border-bottom:1px solid var(--border);border-radius:0}
+.ms-studio-app .ms-app-panel h2{font-size:14px;font-weight:600;letter-spacing:-.01em}
+.ms-studio-app .ms-app-panel form{display:grid;gap:14px}
+.ms-studio-app .ms-app-panel label{font-size:12px}
+.ms-studio-app .ms-app-panel .ms-app-choices label{display:flex;align-items:start;gap:8px;padding:7px 8px;border:1px solid var(--border);border-radius:6px;color:var(--foreground)}
+.ms-studio-app .ms-app-panel .ms-app-actions{justify-content:flex-end}
+.ms-app-facts{display:grid;gap:2px;margin:0;padding:12px}
+.ms-app-facts div{display:flex;justify-content:space-between;gap:10px;padding:4px 0;font-size:12px}
+.ms-app-facts dt{color:var(--muted-foreground)}.ms-app-facts dd{margin:0;font:11px var(--font-mono)}
+.ms-app-hint{padding:14px 12px;color:var(--muted-foreground);font-size:12px}
+
+.ms-app-center{grid-template-rows:minmax(0,1fr)}
+.ms-app-center>.ms-stage,.ms-app-center>.ms-app-preview{grid-row:1;grid-column:1}
+.ms-app-preview-studio{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0;min-width:0}
+.ms-app-preview-studio .ms-app-transport{display:flex;align-items:center;gap:12px;height:48px;padding:0 14px;background:var(--card);border-top:1px solid var(--border)}
+.ms-app-preview-studio .ms-app-transport input{flex:1;min-width:60px}
+.ms-app-time{font:11px var(--font-mono);color:var(--muted-foreground);white-space:nowrap;font-variant-numeric:tabular-nums}
+.ms-app-preview-studio .ms-play{display:inline-grid;place-items:center}
+.ms-app-preview-error{position:absolute;bottom:60px;left:50%;transform:translateX(-50%);padding:6px 10px;border-radius:6px;background:var(--card);color:var(--destructive);font-size:12px}
+.ms-app-center .ms-app-empty{color:var(--muted-foreground)}
+.ms-app-placeholder{display:grid;justify-items:center;gap:8px;max-width:340px;padding:28px;text-align:center;border:1px dashed var(--input);border-radius:14px;background:color-mix(in srgb,var(--card) 70%,transparent)}
+.ms-app-placeholder svg{color:var(--brand-text)}.ms-studio-app .ms-app-placeholder h2{font-size:15px;text-transform:none;letter-spacing:-.01em;color:var(--foreground)}
+.ms-app-placeholder p{color:var(--muted-foreground);font-size:12px}
+.ms-app-proposal-banner{position:absolute;z-index:5;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;max-width:calc(100% - 24px);padding:6px 6px 6px 12px;border:1px solid var(--input);border-radius:999px;background:var(--card);box-shadow:0 8px 30px #0005;font-size:12px;white-space:nowrap}
+.ms-app-proposal-banner svg{flex:none;color:var(--brand-text)}.ms-app-proposal-banner span{overflow:hidden;text-overflow:ellipsis}
+.ms-studio-app .ms-app-proposal-banner button{min-height:26px;padding:2px 10px;border-radius:999px;font-size:12px}
+
+.ms-app-tool summary{font-weight:550}
+.ms-app-tool-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ms-app-status{margin-left:auto;flex:none;padding:1px 7px;border-radius:999px;border:1px solid var(--border);font-size:10.5px;font-weight:550;color:var(--muted-foreground)}
+.ms-app-status[data-status=applied]{color:var(--brand-text);border-color:color-mix(in srgb,var(--brand) 45%,var(--border))}
+.ms-app-status[data-status=pending]{color:var(--foreground);background:var(--accent)}
+.ms-app-status[data-status=rejected]{color:var(--destructive);border-color:color-mix(in srgb,var(--destructive) 45%,var(--border))}
+.ms-app-answers{display:flex;flex-wrap:wrap;gap:4px}
+.ms-app-answers span{padding:1px 8px;border-radius:999px;background:var(--accent);color:var(--foreground)}
+.ms-app-tool-actions{display:flex;justify-content:flex-end;padding:0 9px 9px}
+.ms-studio-app .ms-app-tool-actions button{min-height:28px;padding:3px 12px}
+.ms-app-card-kicker{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--brand-text)}
+.ms-studio-app .ms-app-question legend{color:var(--foreground);font-weight:550}
+.ms-studio-app .ms-app-question label{font-size:12px}
+
+.ms-app-dialog-stack{display:grid;gap:14px}
+.ms-app-dialog-stack>p,.ms-app-publish-step>p{color:var(--muted-foreground);font-size:13px}
+.ms-app-publish-step{display:grid;gap:10px;padding:12px;border:1px solid var(--border);border-radius:10px}
+.ms-studio .ms-app-publish-step h3{display:flex;align-items:center;gap:7px;font-size:13px;letter-spacing:0}
+.ms-app-uploaded{display:flex;align-items:center;gap:6px}.ms-app-uploaded svg{color:var(--brand-2)}
+.ms-app-operation{display:flex;align-items:center;gap:8px}
+.ms-dialog:has(.ms-app-publish){width:min(480px,calc(100% - 32px))}
+.ms-primary-link{color:var(--primary-foreground)!important;background:var(--primary)!important;border-color:var(--primary)!important;text-decoration:none!important}
+@media(max-width:740px){.ms-app-proposal-banner{top:8px}.ms-app-preview-studio .ms-toolbar-meta{display:none}.ms-app-center .ms-stage{min-height:280px}}
+
+.ms-recap-fields .ms-app-choices { display:flex; flex-wrap:wrap; gap:.5rem; }
+.ms-recap-fields .ms-app-choices label { display:inline-flex; align-items:center; gap:.4rem; border:1px solid var(--border); border-radius:.5rem; padding:.45rem .65rem; cursor:pointer; }
+.ms-recap-fields .ms-app-choices input { width:1rem; min-height:0; accent-color:var(--brand); }
+
+/* GitHub Recap — standalone, immersive app shell */
+.ms-recap{
+  --recap-accent:#d6ff61;
+  --background:#05070a;--foreground:#eef1f4;--card:#0d1117;--card-foreground:#eef1f4;--popover:#0d1117;
+  --secondary:rgb(255 255 255 / 6%);--secondary-foreground:#eef1f4;--muted:rgb(255 255 255 / 5%);--muted-foreground:#8b949e;
+  --accent:rgb(255 255 255 / 10%);--border:rgb(240 246 252 / 10%);--input:rgb(240 246 252 / 16%);
+  --primary:var(--recap-accent);--primary-foreground:#0a0f07;--ring:var(--recap-accent);--brand:var(--recap-accent);--selection:rgb(255 255 255 / 8%);
+  color-scheme:dark;position:relative;isolation:isolate;min-height:100svh;display:flex;flex-direction:column;overflow-x:clip;
+  font-family:var(--font-geist-sans),system-ui,sans-serif;-webkit-font-smoothing:antialiased;
+}
+.ms-recap-backdrop{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
+.ms-recap-backdrop::before{content:"";position:absolute;inset:-10% -10% auto;height:120%;
+  background:radial-gradient(48% 42% at 78% 18%,color-mix(in srgb,var(--recap-accent) 22%,transparent),transparent 70%),
+    radial-gradient(40% 36% at 8% 6%,rgb(56 139 253 / 14%),transparent 70%),
+    radial-gradient(30% 30% at 50% 100%,color-mix(in srgb,var(--recap-accent) 8%,transparent),transparent 70%)}
+.ms-recap-backdrop::after{content:"";position:absolute;inset:0;
+  background-image:linear-gradient(rgb(255 255 255 / 4.5%) 1px,transparent 1px),linear-gradient(90deg,rgb(255 255 255 / 4.5%) 1px,transparent 1px);
+  background-size:22px 22px;mask-image:radial-gradient(70% 55% at 60% 0%,#000 10%,transparent 75%)}
+
+.ms-recap-bar{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:14px;padding:14px clamp(16px,3vw,32px);
+  background:linear-gradient(rgb(5 7 10 / 80%),rgb(5 7 10 / 0%));backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.ms-studio a.ms-recap-back{display:inline-grid;place-items:center;width:40px;height:40px;border-radius:999px;border:1px solid var(--border);
+  background:rgb(255 255 255 / 5%);color:var(--foreground);transition:background .2s,transform .2s}
+.ms-studio a.ms-recap-back:hover{background:rgb(255 255 255 / 12%);text-decoration:none;transform:translateX(-2px)}
+.ms-recap-bar-title{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600;letter-spacing:-.01em;color:var(--muted-foreground)}
+
+.ms-recap-main{flex:1;width:min(1320px,100%);margin:0 auto;padding:clamp(12px,3vw,36px) clamp(16px,3vw,32px) 56px;
+  display:grid;grid-template-columns:minmax(300px,440px) minmax(0,1fr);grid-template-areas:"intro player" "insights player";
+  grid-template-rows:auto 1fr;column-gap:clamp(24px,4vw,56px);row-gap:28px;align-items:start}
+
+.ms-recap-intro{grid-area:intro;display:grid;gap:20px;padding-top:12px}
+.ms-recap-eyebrow{display:inline-flex;align-items:center;gap:8px;width:fit-content;padding:5px 12px 5px 10px;border-radius:999px;
+  border:1px solid color-mix(in srgb,var(--recap-accent) 30%,transparent);background:color-mix(in srgb,var(--recap-accent) 8%,transparent);
+  color:var(--recap-accent);font:500 12px/1.4 var(--font-geist-mono),monospace;letter-spacing:.06em;text-transform:uppercase}
+.ms-recap-eyebrow i{width:7px;height:7px;border-radius:2px;background:var(--recap-accent);box-shadow:0 0 10px var(--recap-accent)}
+.ms-recap .ms-recap-intro h1{font-family:inherit;font-weight:650;font-size:clamp(36px,3.5vw,50px);line-height:1.04;letter-spacing:-.045em;color:#fff;text-wrap:balance}
+.ms-recap .ms-recap-intro h1 em{font-style:normal;background:linear-gradient(100deg,var(--recap-accent) 10%,#fff 95%);
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+.ms-recap-intro>p{color:var(--muted-foreground);font-size:16px;line-height:1.6;max-width:38ch}
+
+.ms-recap-account{display:flex;align-items:center;gap:12px;padding:10px 10px 10px 12px;border-radius:16px;border:1px solid var(--border);
+  background:rgb(13 17 23 / 70%);backdrop-filter:blur(12px)}
+.ms-recap-account img{width:40px;height:40px;border-radius:999px;border:1px solid var(--border);background:#161b22}
+.ms-recap-account>div{display:grid;flex:1;min-width:0}
+.ms-recap-account strong{font-size:14px;font-weight:600}
+.ms-recap-account span{font-size:12.5px;color:var(--muted-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ms-studio a.ms-recap-github{display:inline-flex;align-items:center;gap:7px;padding:8px 14px;border-radius:999px;background:#fff;color:#0d1117;
+  font-size:13px;font-weight:600;white-space:nowrap;transition:transform .2s,box-shadow .2s}
+.ms-studio a.ms-recap-github:hover{text-decoration:none;transform:translateY(-1px);box-shadow:0 6px 24px rgb(255 255 255 / 18%)}
+.ms-studio button.ms-recap-icon{width:36px;height:36px;padding:0;border-radius:999px;background:transparent}
+
+.ms-recap-player{grid-area:player;position:sticky;top:76px;display:grid;gap:14px;padding:clamp(12px,1.6vw,18px);border-radius:24px;
+  border:1px solid var(--border);background:linear-gradient(180deg,rgb(22 27 34 / 82%),rgb(13 17 23 / 82%));backdrop-filter:blur(16px);
+  box-shadow:0 1px 0 rgb(255 255 255 / 6%) inset,0 40px 120px -40px color-mix(in srgb,var(--recap-accent) 35%,transparent),0 30px 60px -30px #000}
+.ms-recap-player-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:2px 4px 0}
+.ms-recap-player-head>div:first-child{display:inline-flex;align-items:center;gap:9px;font-size:14px;font-weight:600}
+.ms-recap-live{width:8px;height:8px;border-radius:999px;background:var(--recap-accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--recap-accent) 18%,transparent)}
+.ms-recap-chips{display:flex;flex-wrap:wrap;gap:6px}
+.ms-recap-chips span{padding:3px 9px;border-radius:999px;background:rgb(255 255 255 / 6%);border:1px solid var(--border);
+  font:500 11.5px/1.5 var(--font-geist-mono),monospace;color:var(--muted-foreground)}
+.ms-recap-skeleton{display:grid;place-items:center;aspect-ratio:16/9;border-radius:16px;background:linear-gradient(110deg,#0d1117 30%,#161b22 50%,#0d1117 70%);
+  background-size:220% 100%;animation:ms-recap-shimmer 1.6s linear infinite}
+@keyframes ms-recap-shimmer{to{background-position:-220% 0}}
+.ms-recap-actions{display:flex;justify-content:flex-end;gap:10px;padding-top:12px;border-top:1px solid var(--border)}
+.ms-recap-actions button{min-height:40px!important;padding:8px 18px!important;border-radius:999px!important;font-size:14px!important}
+.ms-studio .ms-recap-actions button.ms-primary{font-weight:650;box-shadow:0 8px 30px -8px color-mix(in srgb,var(--recap-accent) 60%,transparent)}
+.ms-studio .ms-recap-actions button.ms-primary:hover:enabled{filter:brightness(1.06)}
+
+.ms-recap-insights{grid-area:insights;display:grid;gap:14px}
+.ms-recap-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ms-recap-stats>div{padding:14px 16px;border-radius:16px;border:1px solid var(--border);background:rgb(13 17 23 / 70%)}
+.ms-recap-stats dt{font-size:12px;color:var(--muted-foreground)}
+.ms-recap-stats dd{margin-top:4px;font-size:26px;font-weight:650;letter-spacing:-.03em;line-height:1.1;color:#fff;font-variant-numeric:tabular-nums}
+.ms-recap-stats dd small{display:inline;margin-left:5px;font-size:13px;font-weight:500;color:var(--muted-foreground);letter-spacing:0}
+.ms-recap-stats>div:first-child dd{color:var(--recap-accent)}
+.ms-recap-heatmap{margin:0;padding:14px 16px;border-radius:16px;border:1px solid var(--border);background:rgb(13 17 23 / 70%);display:grid;gap:10px}
+.ms-recap-heatmap figcaption{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted-foreground)}
+.ms-recap-legend{display:inline-flex;align-items:center;gap:3px;font-size:11px}
+.ms-recap-legend i{width:9px;height:9px}
+.ms-recap-grid{display:grid;grid-template-rows:repeat(7,1fr);grid-auto-columns:1fr;gap:2px}
+.ms-recap-grid i{aspect-ratio:1}
+.ms-recap-grid i,.ms-recap-legend i{display:block;border-radius:2px}
+.ms-recap :is(.ms-recap-grid,.ms-recap-legend) i[data-level="4"]{box-shadow:0 0 6px color-mix(in srgb,var(--recap-accent) 55%,transparent)}
+
+.ms-recap .ms-dialog{border-radius:20px;background:#0d1117;border-color:var(--border)}
+.ms-recap .ms-notice{border-radius:999px;background:rgb(22 27 34 / 92%);backdrop-filter:blur(10px)}
+
+@media(max-width:960px){
+  .ms-recap-main{grid-template-columns:minmax(0,1fr);grid-template-areas:"intro" "player" "insights";grid-template-rows:auto}
+  .ms-recap-player{position:static}
+  .ms-recap-intro>p{max-width:none}
+}
+@media(max-width:560px){
+  .ms-recap-stats dd{font-size:22px}
+  .ms-recap-actions button{flex:1}
+  .ms-recap-chips span:nth-child(n+3){display:none}
+}
+
+/* Video player (AppPreview video variant) */
+.ms-video{--video-accent:var(--recap-accent,var(--brand));position:relative;display:grid;place-items:center;overflow:hidden;border-radius:16px;
+  background:#000;box-shadow:0 0 0 1px rgb(255 255 255 / 7%);outline:none;user-select:none;-webkit-user-select:none}
+.ms-video:focus-visible{box-shadow:0 0 0 2px var(--video-accent)}
+.ms-video-screen{position:relative;display:grid;place-items:center;width:100%;cursor:pointer}
+.ms-video-screen canvas{display:block;width:100%;height:auto;max-height:min(64svh,42rem);object-fit:contain}
+.ms-video[data-fullscreen] .ms-video-screen canvas{max-height:100vh;height:100vh}
+.ms-video-center{position:absolute;top:50%;left:50%;display:grid;place-items:center;width:68px;height:68px;border-radius:999px;color:#fff;
+  background:rgb(10 12 16 / 55%);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgb(255 255 255 / 18%);
+  transform:translate(-50%,-50%);transition:opacity .25s,transform .25s;pointer-events:none}
+.ms-video-center svg{fill:currentColor}
+.ms-video-center svg.lucide-rotate-ccw{fill:none}
+.ms-video:hover .ms-video-center{transform:translate(-50%,-50%) scale(1.06)}
+.ms-video[data-playing] .ms-video-center{opacity:0;transform:translate(-50%,-50%) scale(.9)}
+.ms-video-spinner{width:26px;height:26px;border-radius:999px;border:3px solid rgb(255 255 255 / 25%);border-top-color:#fff;animation:ms-video-spin .8s linear infinite}
+@keyframes ms-video-spin{to{transform:rotate(360deg)}}
+.ms-video-controls{position:absolute;inset:auto 0 0;display:grid;gap:4px;padding:28px 14px 10px;
+  background:linear-gradient(transparent,rgb(0 0 0 / 55%) 45%,rgb(0 0 0 / 80%));transition:opacity .3s,transform .3s}
+.ms-video[data-playing]:not(:hover,:focus-within) .ms-video-controls{opacity:0;transform:translateY(8px)}
+.ms-video[data-playing]:not(:hover,:focus-within){cursor:none}
+.ms-video-row{display:flex;align-items:center;gap:4px;color:#fff}
+.ms-studio .ms-video-row button{display:inline-grid;place-items:center;width:36px;height:36px;min-height:0;padding:0;border:0;border-radius:999px;
+  background:transparent;color:#fff}
+.ms-studio .ms-video-row button:enabled:hover{background:rgb(255 255 255 / 16%)}
+.ms-video-row button:first-child svg{fill:currentColor}
+.ms-video-row button .lucide-square{fill:currentColor}
+.ms-video-time{margin-left:6px;font:500 13px/1 var(--font-geist-mono),monospace;font-variant-numeric:tabular-nums;color:#fff}
+.ms-video-time span{color:rgb(255 255 255 / 62%)}
+.ms-video-spacer{flex:1}
+.ms-video-meta{margin-right:6px;font:500 11.5px var(--font-geist-mono),monospace;color:rgb(255 255 255 / 55%)}
+.ms-studio input.ms-video-seek{-webkit-appearance:none;appearance:none;width:100%;height:16px;margin:0;padding:0;background:transparent;cursor:pointer}
+.ms-video-seek::-webkit-slider-runnable-track{height:4px;border-radius:999px;transition:height .15s;
+  background:linear-gradient(90deg,var(--video-accent) var(--progress),rgb(255 255 255 / 25%) var(--progress))}
+.ms-video-seek::-moz-range-track{height:4px;border-radius:999px;background:rgb(255 255 255 / 25%)}
+.ms-video-seek::-moz-range-progress{height:4px;border-radius:999px;background:var(--video-accent)}
+.ms-video-seek::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;margin-top:-4.5px;border-radius:999px;background:#fff;
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--video-accent) 45%,transparent);transform:scale(0);transition:transform .15s}
+.ms-video-seek::-moz-range-thumb{width:13px;height:13px;border:0;border-radius:999px;background:#fff;transform:scale(0);transition:transform .15s}
+.ms-video:is(:hover,:focus-within) .ms-video-seek::-webkit-slider-thumb,.ms-video:not([data-playing]) .ms-video-seek::-webkit-slider-thumb{transform:scale(1)}
+.ms-video:is(:hover,:focus-within) .ms-video-seek::-moz-range-thumb,.ms-video:not([data-playing]) .ms-video-seek::-moz-range-thumb{transform:scale(1)}
+.ms-video-error{position:absolute;top:12px;left:50%;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:rgb(0 0 0 / 75%);color:#ffb4a8;font-size:12px}
+@media(max-width:560px){.ms-video-meta{display:none}.ms-video-center{width:56px;height:56px}}
+@media(hover:none){.ms-video[data-playing] .ms-video-controls{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.ms-recap-skeleton,.ms-video-spinner{animation:none}}

@@ -6,6 +6,7 @@ import {routeLocale} from '@/lib/i18n/route-locale';
 import {siteMessages} from '@/lib/i18n/site.mjs';
 import {publicVersion,sharedVersion} from '@/lib/apps/store.mjs';
 import AppStudio from './studio';
+import AppGallery from './gallery';
 import AppRunner from './runner';
 
 export const restrictedMetadata = {robots:{index:false,follow:false},referrer:'no-referrer'};
@@ -25,7 +26,8 @@ export function AppStudioPage({params}) {
 async function AuthorPage({params}) {
   const locale = await routeLocale(params);
   const {id} = await params ?? {};
-  return <Shell locale={locale}><AppStudio key={id ?? 'new'} appId={id}/></Shell>;
+  if (!id) return <Shell locale={locale}><main className="ms-studio"><AppGallery/></main></Shell>;
+  return <main className="ms-studio ms-studio-app"><AppStudio key={id} appId={id}/></main>;
 }
 
 export function PublicAppPage({params}) {

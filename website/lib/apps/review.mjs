@@ -2,7 +2,7 @@ import {createCanvas} from '@napi-rs/canvas';
 import {createGateway,generateText,Output} from 'ai';
 import {z} from 'zod';
 import {appProject,initialAnswers} from './definition.mjs';
-import {calendarCells,drawApp} from './templates.mjs';
+import {reviewLookupResults,drawApp} from './templates.mjs';
 import {readSoundtrack} from './assets.mjs';
 
 const decisionSchema = z.object({
@@ -11,7 +11,6 @@ const decisionSchema = z.object({
   reviewedAllContent:z.boolean(),
 });
 const pending = reason => ({status:'pending',reason});
-const reviewYear = 2024;
 
 export async function reviewApp(version,signal,{generate=generateText}={}) {
   const policy = process.env.APP_REVIEW_POLICY;
@@ -29,10 +28,7 @@ export async function reviewApp(version,signal,{generate=generateText}={}) {
     let poster;
     const answers = initialAnswers(definition);
     const orientation = definition.bindings.find(binding => binding.target === 'orientation')?.field;
-    const demoDays = calendarCells(reviewYear);
-    demoDays.forEach((cell,i) => {cell.count = i % 5 === 0 ? i%16 : 0;});
-    const results = {profile:{login:'sample-developer'},activity:{year:reviewYear,
-      total:demoDays.reduce((sum,cell) => sum+cell.count,0),cells:demoDays}};
+    const results = reviewLookupResults();
     for (const shape of definition.orientations) {
       if (orientation) answers[orientation] = shape;
       const project = appProject(definition,answers);

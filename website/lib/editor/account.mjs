@@ -20,14 +20,14 @@ const sessionKey = () => {
   return key;
 };
 
-function seal(token,id) {
+export function seal(token,id) {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', sessionKey(), iv);
   cipher.setAAD(Buffer.from(id));
   const encrypted = Buffer.concat([cipher.update(token,'utf8'),cipher.final()]);
   return Buffer.concat([iv,cipher.getAuthTag(),encrypted]).toString('base64url');
 }
-function unseal(value,id) {
+export function unseal(value,id) {
   const data=Buffer.from(value,'base64url');
   const decipher=createDecipheriv('aes-256-gcm',sessionKey(),data.subarray(0,12));
   decipher.setAAD(Buffer.from(id));

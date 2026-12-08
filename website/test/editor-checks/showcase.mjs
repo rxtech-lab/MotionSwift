@@ -72,7 +72,8 @@ export async function checkShowcase(page, url, screenshots) {
   await expect(install.locator('ol')).toContainText('npm install');
   await expect(picker).toHaveCount(0);
   const featured = page.locator('#examples');
-  await expect(featured.getByRole('link',{name:/ in Studio$/})).toHaveCount(3);
+  const featuredCards = featured.getByRole('link').filter({has:page.getByRole('heading',{level:3})});
+  await expect(featuredCards).toHaveCount(9);
   await checkCrystalWasm(page,screenshots);
   await featured.getByRole('link',{name:'Show more'}).click();
   await expect(page).toHaveURL(url+'/examples');

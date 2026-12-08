@@ -49,11 +49,11 @@ export function callSignature(name, args) {
   });
 }
 
-export async function requestToolTurn({messages,modelId,tools=[],onText,onCalls,signal}) {
+export async function requestToolTurn({messages,modelId,tools=[],includeUsage=true,onText,onCalls,signal}) {
   const names = declaredToolNames(tools);
   const response = await fetch('/api/v1/agent/chat', {
     method:'POST', headers:{'Content-Type':'application/json'}, signal,
-    body:JSON.stringify({messages,modelId,tools,includeUsage:true}),
+    body:JSON.stringify({messages,modelId,tools,includeUsage}),
   });
   if (!response.ok) {
     const detail = await response.json().catch(() => ({}));

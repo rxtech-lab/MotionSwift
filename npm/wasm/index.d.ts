@@ -15,8 +15,14 @@ export interface Layer {
   color?: string;
   text?: string;
   fontSize?: number;
+  maxWidth?: number;
+  font?: string;
   assetId?: string;
-  entrance?: 'none' | 'rise';
+  entrance?: 'none' | 'rise' | 'grow-up' | 'grow-right' | 'expand';
+  /** Polygon vertices relative to (x, y) for shape layers. */
+  points?: [number, number][];
+  stroke?: string;
+  strokeWidth?: number;
 }
 export interface Scene {
   id: string;
@@ -51,6 +57,7 @@ export interface Renderer {
 export function loadProject(project: Project, options?: {
   assetBase?: string;
   signal?: AbortSignal;
+  transparentBackground?: boolean;
   resolveAsset?: (id: string) => Blob | undefined | Promise<Blob | undefined>;
 }): Promise<Renderer>;
 

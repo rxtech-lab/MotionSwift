@@ -40,7 +40,21 @@ export async function openSurface({width, height}, options, base, sample) {
 
   async function sprite(layer) {
     ctx.clearRect(0, 0, width, height);
-    if (layer.kind === 'text') {
+    if (layer.kind === 'shape' && layer.points?.length) {
+      ctx.beginPath();
+      layer.points.forEach(([x,y],i) => {
+        if (i === 0) ctx.moveTo(layer.x+x,layer.y+y);
+        else ctx.lineTo(layer.x+x,layer.y+y);
+      });
+      ctx.closePath();
+      ctx.fillStyle = layer.color;
+      ctx.fill();
+      if (layer.stroke) {
+        ctx.strokeStyle = layer.stroke;
+        ctx.lineWidth = layer.strokeWidth ?? 2;
+        ctx.stroke();
+      }
+    } else if (layer.kind === 'text') {
       if (!layer.font && !font) {
         const url = new URL('PressStart2P-Regular.ttf', base);
         font = new FontFace('MotionSwift Studio Title', 'url(' + JSON.stringify(url.href) + ')');
@@ -79,7 +93,8 @@ export async function openSurface({width, height}, options, base, sample) {
       ctx.font = layer.font ?? layer.fontSize + 'px "MotionSwift Studio Title"';
       ctx.fillStyle = layer.color;
       const ascent = ctx.measureText('Hg').fontBoundingBoxAscent;
-      ctx.fillText(layer.text, layer.x, layer.y + ascent);
+      if (layer.maxWidth > 0) ctx.fillText(layer.text, layer.x, layer.y + ascent,layer.maxWidth);
+      else ctx.fillText(layer.text, layer.x, layer.y + ascent);
     } else {
       const asset = layer.asset;
       if (!asset) throw Error('Missing media ' + layer.assetId);
@@ -113,9 +128,10 @@ export async function openSurface({width, height}, options, base, sample) {
     if (token !== serial || disposed) return false;
     const snapshot = await sample(number);
     if (token !== serial || disposed) return false;
-    wasm.ms_clear(handle, rgb(snapshot.background));
+    if (options.transparentBackground) wasm.ms_clear_transparent(handle);
+    else wasm.ms_clear(handle, rgb(snapshot.background));
     for (const layer of snapshot.layers) {
-      if (layer.kind === 'shape') wasm.ms_rect(handle, layer.x, layer.y, layer.width, layer.height, layer.radius, rgb(layer.color));
+      if (layer.kind === 'shape' && !layer.points?.length) wasm.ms_rect(handle, layer.x, layer.y, layer.width, layer.height, layer.radius, rgb(layer.color));
       else await sprite(layer);
       if (token !== serial || disposed) return false;
     }

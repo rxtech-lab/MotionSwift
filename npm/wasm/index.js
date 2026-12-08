@@ -50,6 +50,14 @@ export async function loadProject(initial, options = {}) {
         for (const key of Object.keys(layer.expressions)) layer[key] = source[key];
       }
       if (layer.entrance === 'rise') layer.y += 48 * Math.max(0, 1 - age / 15) ** 2;
+      if (layer.entrance === 'grow-up' || layer.entrance === 'grow-right' || layer.entrance === 'expand') {
+        const scale = 1 - Math.max(0,1-age/(project.fps*.95))**3;
+        if (layer.entrance === 'grow-up') {
+          layer.y += layer.height*(1-scale);
+          layer.height *= scale;
+        } else if (layer.entrance === 'grow-right') layer.width *= scale;
+        else if (layer.points) layer.points = layer.points.map(([x,y]) => [x*scale,y*scale]);
+      }
       if (layer.kind === 'video') {
         layer.asset = project.assets.find(asset => asset.id === layer.assetId);
         layer.time = age / project.fps;

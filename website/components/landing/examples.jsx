@@ -1,9 +1,10 @@
 'use client';
 import {useEffect, useRef, useState} from 'react';
 import {ArrowUpRight} from 'lucide-react';
-import {showcaseExamples} from '@/lib/editor/showcase.mjs';
+import {crystalOrbitExample, showcaseExamples} from '@/lib/editor/showcase.mjs';
 import {formatMessage} from '@/lib/i18n/messages.mjs';
 import {localizedPath} from '@/lib/i18n/routing.mjs';
+import {githubRecapExample} from './data';
 
 function ExampleCard({item, locale, editLabel, action}) {
   const video = useRef(null);
@@ -38,7 +39,8 @@ export function ShowcaseCards({items, locale, editLabel, action}) {
   </div>;
 }
 
-const featuredVideos = showcaseExamples.slice(0, 2);
+const featuredCount = 9;
+const featuredVideos = showcaseExamples.filter(item => item !== crystalOrbitExample);
 
 function usePublishedExamples() {
   const [apps,setApps] = useState([]);
@@ -69,10 +71,10 @@ export function FullExamples({locale,site}) {
   const apps = usePublishedExamples();
   return <div className="mx-auto grid max-w-6xl gap-10 px-5 py-12">
     <h1 className="font-pixel text-4xl sm:text-5xl">{site.examples}</h1>
-    {apps.length > 0 && <section className="grid gap-4" aria-label={site.apps}>
+    <section className="grid gap-4" aria-label={site.apps}>
       <h2 className="text-xl font-semibold">{site.apps}</h2>
-      <ShowcaseCards items={apps} locale={locale} action={site.runApp}/>
-    </section>}
+      <ShowcaseCards items={[githubRecapExample,...apps]} locale={locale} action={site.runApp}/>
+    </section>
     <section className="grid gap-4" aria-label={site.editVideo}>
       <ShowcaseCards items={showcaseExamples} locale={locale} action={site.editVideo} editLabel={site.editExample}/>
       <a href="/examples/showcase-licenses.txt" className="text-xs text-muted-foreground underline">{site.licenses}</a>
@@ -81,14 +83,16 @@ export function FullExamples({locale,site}) {
 }
 
 export function Examples({locale, copy, site, children}) {
-  const apps = usePublishedExamples();
+  const [app] = usePublishedExamples();
+  const videos = featuredVideos.slice(0, featuredCount - 1 - (app ? 1 : 0));
   return <section id="examples" className="scroll-mt-[var(--site-header-height)] border-y bg-card/35 py-16 sm:py-20">
     <div className="mx-auto max-w-6xl px-5">
       <div className="mb-8"><h2 className="font-pixel text-3xl sm:text-5xl">{copy.featuredExamples}</h2>
         <p className="mt-3 text-muted-foreground">{copy.featuredExamplesDescription}</p></div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {featuredVideos.map(item => <ExampleCard key={item.id} item={item} locale={locale} editLabel={site.editExample} action={site.editVideo}/>)}
-        {apps[0] && <ExampleCard item={apps[0]} locale={locale} action={site.runApp}/>}
+        <ExampleCard item={githubRecapExample} locale={locale} action={site.runApp}/>
+        {videos.map(item => <ExampleCard key={item.id} item={item} locale={locale} editLabel={site.editExample} action={site.editVideo}/>)}
+        {app && <ExampleCard item={app} locale={locale} action={site.runApp}/>}
       </div>
       <div className="mt-6 flex flex-wrap items-center gap-4">
         <a className="inline-flex rounded-md border px-4 py-2 text-sm font-medium hover:bg-accent" href={localizedPath(locale,'/examples')}>{site.showMore}</a>

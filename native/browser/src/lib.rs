@@ -81,12 +81,36 @@ pub extern "C" fn ms_clear(surface: &mut Surface, rgb: u32) {
     }
 }
 
+#[no_mangle]
+pub extern "C" fn ms_clear_transparent(surface: &mut Surface) {
+    surface.pixels.fill(0);
+}
+
 fn blend(dest: &mut [u8], color: &[u8], alpha: u32) {
-    for channel in 0..3 {
-        dest[channel] =
-            ((color[channel] as u32 * alpha + dest[channel] as u32 * (255 - alpha) + 127) / 255)
-                as u8;
+    if dest[3] == 255 {
+        for channel in 0..3 {
+            dest[channel] = ((color[channel] as u32 * alpha
+                + dest[channel] as u32 * (255 - alpha)
+                + 127)
+                / 255) as u8;
+        }
+        return;
     }
+    if alpha == 0 {
+        return;
+    }
+
+    // The canvas consumes straight RGBA, so divide the blended color by its resulting alpha.
+    let source_weight = alpha * 255;
+    let dest_weight = dest[3] as u32 * (255 - alpha);
+    let total = source_weight + dest_weight;
+    for channel in 0..3 {
+        dest[channel] = ((color[channel] as u32 * source_weight
+            + dest[channel] as u32 * dest_weight
+            + total / 2)
+            / total) as u8;
+    }
+    dest[3] = ((total + 127) / 255) as u8;
 }
 
 #[no_mangle]
@@ -103,7 +127,7 @@ pub extern "C" fn ms_rect(
     let (x0, y0) = (left.round() as i32, top.round() as i32);
     let (x1, y1) = ((left + width).round() as i32, (top + height).round() as i32);
     let r = radius.min((x1 - x0).min(y1 - y0) as f32 * 0.5).max(0.0);
-    let color = [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8];
+    let pixel = [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 255];
     for y in y0.max(0)..y1.min(surface.height as i32) {
         for x in x0.max(0)..x1.min(surface.width as i32) {
             let dx = (r - (x - x0).min(x1 - 1 - x) as f32 - 0.5).max(0.0);
@@ -111,10 +135,10 @@ pub extern "C" fn ms_rect(
             let offset = (y as usize * surface.width + x as usize) * 4;
             let dest = &mut surface.pixels[offset..offset + 4];
             if dx == 0.0 || dy == 0.0 {
-                dest[..3].copy_from_slice(&color);
+                dest.copy_from_slice(&pixel);
             } else {
                 let coverage = (r + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0);
-                blend(dest, &color, (coverage * 255.0).round() as u32);
+                blend(dest, &pixel, (coverage * 255.0).round() as u32);
             }
         }
     }

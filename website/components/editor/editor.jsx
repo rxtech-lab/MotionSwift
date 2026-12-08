@@ -274,7 +274,7 @@ function Workspace({session}) {
     {(status==='error' || status==='conflict') && <div className="ms-notice" role="alert">{session.error}
       <button onClick={()=>status==='conflict'?open('copy'):session.retry()}>{status==='conflict'?copy.saveCopy:copy.retrySave}</button></div>}
     {notice && status!=='error' && status!=='conflict' && <div className="ms-notice" role="status">{notice}</div>}
-    {modal?.mode === 'export' ? <ExportDialog session={session} close={close}/>
+    {modal?.mode === 'export' ? <ExportDialog session={session} close={close} allowTransparency/>
       : modal?.mode === 'source' ? <SourceDialog project={project} scene={modal.scene} close={close}/>
       : modal?.mode === 'camera' ? <CameraDialog session={session} scene={modal.scene} layer={modal.layer}
           camera={modal.camera} timelineFrame={modal.timelineFrame} close={close} notify={setNotice}/>

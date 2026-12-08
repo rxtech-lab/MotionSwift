@@ -40,10 +40,14 @@ const fake = await flowcyFixture({appTurn(turn) {
       options:[{label:'Never',value:'never'},{label:'Later',value:'later'}]});
     return call('request_confirmation','invalid-years',{name:'Unusable years',app});
   }
+  if (turns === 6) {
+    assert.equal(answer.tool_call_id,'invalid-years');
+    assert.match(answer.content,/Invalid proposal or question/);
+  }
   if (turns === 2) assert.match(answer.content,/Soft glow.*Night market/);
   if (turns === 3) assert.match(answer.content,/Revise/);
   return call('request_confirmation','proposal-'+turns,{name:turns === 2 ? 'Neon sign draft' : 'Neon sign revision',
-    app:{...neonApp,scene:{...neonApp.scene,color:turns === 2 ? '#ff82a0' : '#f65bd9'}}});
+    app:{...neonApp,scene:{...neonApp.scene,motion:'rise',color:turns === 2 ? '#ff82a0' : '#f65bd9'}}});
 }});
 fake.state.tier = 'plus';
 
@@ -71,7 +75,7 @@ child.stdout.on('data',chunk => {logs+=chunk;});
 child.stderr.on('data',chunk => {logs+=chunk;});
 let browser;
 const grab = (page,name) => page.screenshot({path:path.join(screenshots,name+'.png')});
-const pixels = page => page.locator('.ms-app-stage canvas').evaluate(canvas => canvas.toDataURL());
+const pixels = page => page.locator('canvas[aria-label$="video preview"]').evaluate(canvas => canvas.toDataURL());
 const button = (page,name) => page.getByRole('button',{name,exact:true});
 const next = page => button(page,'Continue').click();
 const back = page => button(page,'Back').click();
@@ -210,8 +214,11 @@ try {
   const menu = p.getByText('Open Studio',{exact:true});
   await menu.focus();
   await p.keyboard.press('Enter');
+  const featured = p.locator('#examples');
+  await expect(featured.getByRole('link',{name:'GitHub Year Wrap · Run app'})).toBeVisible();
+  await expect(featured.getByRole('link').filter({has:p.getByRole('heading',{level:3})})).toHaveCount(9);
   const gallery = p.getByRole('link',{name:'Show more',exact:true});
-  await p.locator('#examples').evaluate(element => element.scrollIntoView({behavior:'instant',block:'start'}));
+  await featured.evaluate(element => element.scrollIntoView({behavior:'instant',block:'start'}));
   await expect(gallery).toBeInViewport();
   await expect(p.getByRole('link',{name:'Open App Studio'})).toBeVisible();
   await grab(p,'landing-gallery');
@@ -232,7 +239,39 @@ try {
   await verifyMenu(p,'keyboard');
   await verifyMenu(phone,'touch');
   await p.goto(site+'/app-studio');
-  await p.getByRole('link',{name:'Sign in with Flowcy'}).click();
+  await button(p,'New Blank app').click();
+  await expect(p).toHaveURL(/\/app-studio\/[a-f0-9-]{36}$/);
+  const privatePath = new URL(p.url()).pathname;
+  await expect(p.getByRole('button',{name:'Rename app'})).toContainText('Untitled app');
+  await button(p,'Publish').click();
+  await expect(p.getByRole('dialog',{name:'Sign in to publish'})).toBeVisible();
+  await button(p,'Not now').click();
+  await p.getByRole('link',{name:'Sign in to Flowcy'}).click();
+  await expect(p).toHaveURL(new RegExp(privatePath+'$'));
+  const chat = p.getByRole('complementary',{name:'Flowcy chat'});
+  const preview = p.getByRole('region',{name:'App preview'});
+  const prompt = chat.getByLabel('Describe your app');
+  await expect(chat.getByLabel('Flowcy model')).toBeEnabled();
+  await expect(chat.getByRole('button',{name:/Five-hour usage/})).toHaveAccessibleName(/40%/);
+  const chatBounds = await chat.boundingBox();
+  const previewBounds = await preview.boundingBox();
+  const transcriptBounds = await chat.getByRole('log').boundingBox();
+  const composerBounds = await prompt.boundingBox();
+  assert.ok(previewBounds.x + previewBounds.width <= chatBounds.x, 'App Studio docks Flowcy to the right of the preview');
+  assert.ok(transcriptBounds.y + transcriptBounds.height <= composerBounds.y, 'The composer sits below the scrollable transcript');
+  assert.ok(await p.evaluate(() => document.documentElement.scrollHeight <= innerHeight), 'The App Studio page itself does not scroll');
+  await grab(p,'app-studio-chat');
+  await p.setViewportSize({width:390,height:844});
+  await expect(chat).toBeVisible();
+  await expect(preview).toBeVisible();
+  await prompt.fill('Make a title card');
+  await prompt.press('End');
+  await prompt.press('Shift+Enter');
+  await expect(prompt).toHaveValue('Make a title card\n');
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await prompt.clear();
+  await grab(p,'app-studio-chat-mobile');
+  await p.setViewportSize({width:1440,height:1000});
   await button(p,'Make neon text I can control.').click();
   await expect(p.getByText('What should the neon sign feel like?')).toBeVisible();
   await grab(p,'flowcy-question');
@@ -242,8 +281,10 @@ try {
   await p.getByLabel('Custom answer').fill('Night market');
   await button(p,'Send answer').click();
   await button(p,'Review proposal').click();
+  await expect(p.getByRole('dialog')).toContainText('Frame 17 shows the title');
   await button(p,'Revise').click();
-  await expect(p.getByRole('heading',{name:'Neon sign revision'})).toBeVisible();
+  await expect(p.getByRole('status').filter({hasText:'Previewing proposal Neon sign revision'})).toBeVisible();
+  await expect(p.locator('[data-tool=proposal]').first()).toContainText('Revision requested');
   await p.getByLabel('Sign text').fill('OPEN LATE');
   const before = await pixels(p);
   await p.getByRole('slider',{name:/Glow/}).fill('21');
@@ -252,16 +293,32 @@ try {
   await button(p,'Review proposal').click();
   await button(p,'Apply').click();
   await expect(p.getByLabel('Sign text')).toHaveValue('OPEN LATE');
-  await button(p,'Save privately').click();
-  await button(p,'Save version').click();
-  await expect(p).toHaveURL(/\/app-studio\/[a-f0-9-]{36}$/);
-  await button(p,'Share and publish').click();
-  const privatePath = new URL(p.url()).pathname;
-  const version = await p.getByLabel('Saved version').inputValue();
+  await expect(p.locator('[data-tool=proposal]').last()).toContainText('Applied');
+  await expect(chat.getByText('Your reviewed design is applied.')).toBeVisible();
+  // The chat, its tool calls and the applied design survive a reload from local storage.
+  await p.reload();
+  await expect(p.locator('[data-tool=question]').first()).toContainText('Look and feel');
+  await expect(p.locator('[data-tool=proposal]').last()).toContainText('Applied');
+  await expect(p.getByRole('button',{name:'Rename app'})).toContainText('Neon Sign');
+  await chat.getByRole('button',{name:'New chat',exact:true}).click();
+  const chats = p.getByRole('dialog',{name:'Flowcy chats'});
+  await chats.getByRole('button',{name:'New chat',exact:true}).click();
+  await expect(chat.getByRole('log')).toContainText('Ask Flowcy');
+  await expect(prompt).toBeFocused();
+  await expect(p.getByLabel('Sign text')).toBeVisible();
+  await chat.getByRole('button',{name:'New chat',exact:true}).click();
+  await chats.getByRole('button',{name:/Make neon text I can control/}).click();
+  await expect(chat.getByRole('log').getByRole('article')).toHaveCount(1);
+  await expect(chat.locator('[data-tool=proposal]').last()).toContainText('Applied');
+  await button(p,'Publish').click();
+  await button(p,'Upload version').click();
+  await expect(p.getByText('Private version uploaded.')).toBeVisible();
+  const version = await p.getByLabel('Uploaded version').inputValue();
+  const remoteId = await p.evaluate(path => JSON.parse(localStorage.getItem('motionswift.app.v1.'+path.split('/').at(-1))).remoteAppId,privatePath);
   const q = await visitor.newPage();
   q.on('pageerror',error => console.error('Visitor browser error:',error));
   q.setDefaultTimeout(10000);
-  assert.equal((await q.request.get(site+'/api/apps?app='+privatePath.split('/').at(-1))).status(),401);
+  assert.equal((await q.request.get(site+'/api/apps?app='+remoteId)).status(),401);
   await q.goto(site+'/apps/'+version);
   await expect(q.getByLabel('Sign text')).toHaveCount(0);
   await button(p,'Share link').click();
@@ -279,35 +336,75 @@ try {
   await expect(q.getByLabel('Sign text')).toHaveCount(0);
 
   await button(p,'Close dialog').click();
-  await p.getByLabel('Describe your app').fill('Adjust the glow on the neon sign.');
-  await button(p,'Send').click();
+  await prompt.fill('Adjust the glow on the neon sign.');
+  await prompt.press('Enter');
   await expect(p.getByText('How should the glow change?')).toBeVisible();
+  await expect(chat.getByRole('log').getByRole('article')).toHaveCount(2);
   await expect(p.getByRole('slider',{name:'Glow'})).toBeVisible();
-  await expect(p.locator('.ms-app-stage canvas')).toBeVisible();
+  await expect(p.locator('canvas[aria-label$="video preview"]')).toBeVisible();
   await grab(p,'app-studio-question-preview');
 
-  const workingPreview = await pixels(p);
   await p.getByLabel('Soften the halo').check();
   await button(p,'Send answer').click();
-  await expect(p.getByText(/invalid change/)).toBeVisible();
-  await expect(p.getByLabel('Sign text')).toHaveValue('OPEN');
-  await expect(p.locator('.ms-app-stage canvas')).toBeVisible();
-  await expect(button(p,'Review proposal')).toHaveCount(0);
-  assert.equal(await pixels(p),workingPreview);
+  await expect(chat.locator('[data-tool=proposal]').filter({hasText:'Unusable years'})).toContainText('Invalid');
+  await expect(button(p,'Review proposal')).toBeVisible();
+  assert.equal(turns,6);
+  await button(p,'Review proposal').click();
+  await expect(p.getByRole('dialog')).toContainText('Frame 17 shows the title');
+  await button(p,'Apply').click();
+  await expect(chat.getByText('Your reviewed design is applied.')).toHaveCount(2);
+
+  await p.getByLabel('Sign text').fill('FRAME CHECK');
+  const readThumbnail=()=>preview.locator('canvas').evaluate(canvas=>{
+    const thumbnail=document.createElement('canvas');
+    thumbnail.width=640;
+    thumbnail.height=360;
+    thumbnail.getContext('2d').drawImage(canvas,0,0,640,360);
+    return thumbnail.toDataURL('image/jpeg',0.75);
+  });
+  const firstImage=await readThumbnail();
+  await p.getByLabel('Preview position').fill('17');
+  await expect.poll(readThumbnail).not.toBe(firstImage);
+  const expectedImage=await readThumbnail();
+  await p.getByLabel('Preview position').fill('0');
+  await prompt.fill('Inspect frame 17');
+  await prompt.press('Enter');
+  await expect(chat.getByText('Reviewed frame 17',{exact:true})).toBeVisible();
+  await expect(chat.locator('.ms-md').last()).toHaveText('Frame 17 shows the title inside the canvas.');
+
+  const evidence = fake.state.turns.at(-1).messages.at(-1).content[1].image;
+  const differences=await p.evaluate(async urls => {
+    const samples=await Promise.all(urls.map(async url=>{
+      const image=new Image();
+      image.src=url;
+      await image.decode();
+      const canvas=document.createElement('canvas');
+      canvas.width=image.width;canvas.height=image.height;
+      const context=canvas.getContext('2d');
+      context.drawImage(image,0,0);
+      return context.getImageData(0,0,canvas.width,canvas.height).data;
+    }));
+    return samples.slice(1).map(values=>values.reduce((sum,x,i)=>sum+Math.abs(x-samples[0][i]),0)/values.length);
+  },[evidence,expectedImage,firstImage]);
+  assert.ok(differences[0]<1 && differences[0]<differences[1], 'Review should match frame 17. Pixel errors '+differences);
+  assert.equal(await p.getByLabel('Preview position').inputValue(),'0');
+  assert.ok(!await p.evaluate(path=>localStorage.getItem('motionswift.app.v1.'+path.split('/').at(-1)).includes('data:image/jpeg'),privatePath));
 
   // Drive the real publication endpoint and review model transport from the owner UI.
-  await button(p,'Share and publish').click();
+  await button(p,'Publish').click();
   await button(p,'Publish to Examples').click();
   await expect.poll(() => !!fixture.state.reviewHold).toBe(true);
   const revised = await owner.newPage();
   await revised.goto(site+privatePath);
   async function saveVersion(title) {
-    await button(revised,'Save privately').click();
+    await button(revised,'Rename app').click();
     await revised.getByLabel('App name').fill(title);
-    await button(revised,'Save version').click();
+    await button(revised,'Rename').click();
     await expect(revised.getByRole('dialog')).toHaveCount(0);
-    await button(revised,'Share and publish').click();
-    return revised.getByLabel('Saved version').inputValue();
+    await button(revised,'Publish').click();
+    await button(revised,'Upload version').click();
+    await expect(revised.getByText('Private version uploaded.')).toBeVisible();
+    return revised.getByLabel('Uploaded version').inputValue();
   }
   const newer = await saveVersion('Edited during review');
   assert.notEqual(newer,version);

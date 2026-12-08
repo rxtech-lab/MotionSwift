@@ -74,13 +74,14 @@ export async function chatChecks(p,site,state) {
   const first=state.turns.length;
   const stream=p.waitForResponse(r=>r.url().endsWith('/agent/chat'));
   state.mode='duplicate';await prompt(p).fill('Animate my opening title');await prompt(p).press('Enter');await complete(p);await saved(p);
-  assert.equal(state.turns.length,first+1);
-  assert.equal(state.turns.at(-1).model,'local/quick');
-  assert.deepEqual(state.turns.at(-1).stream_options,{include_usage:true});
+  assert.equal(state.turns.length,first+2);
+  assert.equal(state.turns[first].model,'local/quick');
+  assert.deepEqual(state.turns[first].stream_options,{include_usage:true});
   const events=(await (await stream).text()).trim().split('\n').map(line=>JSON.parse(line));
   assert.deepEqual(events.at(-1),{type:'finish',usage:{inputTokens:1234,outputTokens:56,totalTokens:1290}});
   await expect(log.getByText('The opening title now rises into view.')).toBeVisible();
   await expect(log.getByText('Unexpected continuation')).toHaveCount(0);
+  await expect(log.getByText('The sampled title stays legible through the closing frame.')).toBeVisible();
   await expect(log.getByText('1,290 tokens · 1,234 input · 56 output')).toBeVisible();
   await expect(p.getByText('Applied edits')).toBeVisible();
   const changes=p.getByRole('group',{name:'Completed scene operations'}).or(p.getByRole('region',{name:'Completed scene operations'}));
@@ -114,6 +115,9 @@ export async function chatChecks(p,site,state) {
   await log.evaluate(node=>{node.scrollTop=0;});
   const [chatBounds,promptBounds]=await Promise.all([log.boundingBox(),log.getByText('Confirm the edit',{exact:true}).boundingBox()]);
   assert.ok(promptBounds.y-chatBounds.y>18);
+  state.mode='inspect';await send(p,'Inspect frame 17');await complete(p);
+  await expect(log.getByText('Inspected frame 17')).toBeVisible();
+  await expect(log.getByText('Frame 17 shows the title inside the canvas.')).toBeVisible();
   state.mode='duplicate';await send(p,'Replay');await complete(p);assert.equal((await record(p)).revision,1);
   state.mode='legacy-upstream';await send(p,'Legacy chat');await complete(p);
   assert.equal(state.turns.at(-1).modelId,'local/quick');
@@ -121,7 +125,7 @@ export async function chatChecks(p,site,state) {
   for(const mode of ['interrupt','terminal','invalid','invalid-finish','late-error']){
     const start=state.turns.length;
     state.mode=mode;await send(p,mode);await complete(p);await expect(prompt(p)).toHaveValue(mode);
-    assert.equal(state.turns.length,start+(mode==='invalid'?2:1));
+    assert.equal(state.turns.length,start+(mode.startsWith('invalid')?2:1));
     assert.equal((await record(p)).revision,1);
   }
   state.mode='manual';await send(p,'Another title');await expect.poll(()=>!!state.release).toBe(true);
@@ -178,8 +182,8 @@ export async function chatChecks(p,site,state) {
   assert.deepEqual(finish.parameters.required,['message']);
   assert.equal(items.type,'object');
   assert.deepEqual(items.required,['path','source']);
-  assert.deepEqual(closing.tools.map(item=>item.function.name),['finish']);
-  assert.match(closing.messages.find(item=>item.role==='tool').content,/"compiled":true/);
+  assert.deepEqual(closing.tools.map(tool=>tool.name),['review_frame']);
+  assert.equal(closing.messages[0].content.filter(part=>part.type==='image').length,3);
   const corrected=JSON.parse(retry.messages.at(-1).content);
   assert.equal(corrected.prompt,hello);
   assert.match(corrected.correction,/Studio could not compile/);
@@ -189,8 +193,8 @@ export async function chatChecks(p,site,state) {
   assert.match(edited.scenes[0].source.files['RenderComp/BokehCircles.tsx'],/label: "Hello World"/);
   await expect(preview.getByText('Hello World',{exact:true})).toBeVisible();
   await expect(prompt(p)).toHaveValue('');
-  await expect(log.getByText('I compiled the updated Remotion files.')).toBeVisible();
-  const retryUsage='3,870 tokens · 3,702 input · 168 output';
+  await expect(log.getByText('The sampled title stays legible through the closing frame.')).toBeVisible();
+  const retryUsage='2,580 tokens · 2,468 input · 112 output';
   await expect(log.getByText(retryUsage)).toBeVisible();
 
   await prompt(p).fill('Draft for the first chat');
@@ -202,7 +206,7 @@ export async function chatChecks(p,site,state) {
   const secondPrompt='Give this title a new opening';
   state.mode='new-chat-edit';await send(p,secondPrompt);await complete(p);await saved(p);
   await expect(preview.getByText('Opening in a new chat',{exact:true})).toBeVisible();
-  assert.equal(state.turns.at(-1).messages.length,1);
+  assert.equal(state.turns.at(-2).messages.length,1);
   assert.deepEqual((await record(p)).conversation.map(turn=>turn.messages[0].content),[secondPrompt]);
   const earlier=await openChats(p);
   await earlier.getByRole('button',{name:hello,exact:true}).click();
@@ -225,6 +229,7 @@ export async function chatChecks(p,site,state) {
   assert.equal(state.turns.length,beforeFallback+2);
   await expect(preview.getByText('Fallback title',{exact:true})).toBeVisible();
   await expect(log.getByText('I updated the Remotion source and compiled the scene.')).toBeVisible();
+  await expect(log.getByText('Flowcy could not complete the visual review.')).toBeVisible();
   state.mode='normal';
   console.log('Simulated Flowcy chat, scene edit recovery, receipts and undo checks passed');
   return ai;

@@ -41,8 +41,19 @@ export function calendarCells(year,weeks=[]) {
   const cells = Array.from({length:Math.round((Date.UTC(year+1,0,1)-jan)/86400000)}, (_,index) => ({
     date:new Date(jan+index*86400000).toISOString().slice(0,10),column:Math.floor((index+offset)/7),row:(index+offset)%7,
   }));
-  const counts = new Map(weeks.flat().map(({date,count}) => [date,count]));
-  return cells.map(cell => ({...cell,count:counts.get(cell.date) ?? 0}));
+  const days = new Map(weeks.flat().map(day => [day.date,day]));
+  return cells.map(cell => {
+    const day = days.get(cell.date);
+    return {...cell,count:day?.count ?? 0,...(day?.level != null && {level:day.level})};
+  });
+}
+
+// Representative lookup results for reviewing a Year Wrap before a visitor enters an account.
+export function reviewLookupResults() {
+  const year = 2024;
+  const cells = calendarCells(year);
+  cells.forEach((cell,i) => {cell.count = i % 5 === 0 ? i%16 : 0;});
+  return {profile:{login:'sample-developer'},activity:{year,cells,total:cells.reduce((sum,cell) => sum+cell.count,0)}};
 }
 
 export function drawApp(canvas,project,results,frame) {

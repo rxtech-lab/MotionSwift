@@ -51,11 +51,24 @@ function toDOM(node, renderThree) {
   return element;
 }
 
-async function drawComposition(context, tree, width, height, renderThree) {
+function clearBackdrop(element, wrapped, width, height) {
+  if (wrapped) {
+    if (element.childNodes.length !== 1) return;
+    element = element.firstElementChild;
+  }
+  const style = element?.style;
+  if (style && ['100%',`${width}px`].includes(style.width) && ['100%',`${height}px`].includes(style.height)) {
+    style.background = 'none';
+  }
+}
+
+async function drawComposition(context, tree, width, height, renderThree, {transparentBackground,wrapped}) {
   if (!tree) return;
   const contents = document.createElement('div');
   Object.assign(contents.style, {position:'relative',width:'100%',height:'100%',color:'#000'});
-  contents.append(toDOM(tree, renderThree));
+  const element = toDOM(tree, renderThree);
+  if (transparentBackground) clearBackdrop(element, wrapped, width, height);
+  contents.append(element);
   const html = new XMLSerializer().serializeToString(contents);
   const svg = `<svg xmlns="${svgNamespace}" width="${width}" height="${height}">
     <style>foreignObject * { box-sizing:border-box; margin:0; padding:0; } img { display:block; }</style>
@@ -67,7 +80,7 @@ async function drawComposition(context, tree, width, height, renderThree) {
   context.drawImage(image, 0, 0);
 }
 
-export function showcaseExportRenderer(project, resolveAsset, signal) {
+export function showcaseExportRenderer(project, resolveAsset, signal, transparentBackground) {
   const media = new Map();
   const sources = new Map();
   let worker, three;
@@ -99,8 +112,10 @@ export function showcaseExportRenderer(project, resolveAsset, signal) {
   return {
     async renderFrame(canvas, scene, frame) {
       const context = canvas.getContext('2d');
-      context.fillStyle = scene.background;
-      context.fillRect(0, 0, canvas.width, canvas.height);
+      if (!transparentBackground) {
+        context.fillStyle = scene.background;
+        context.fillRect(0, 0, canvas.width, canvas.height);
+      }
       const base = scene.layers.find(layer => layer.kind === 'composition');
       let tree;
       if (visible(base,frame) && scene.source) {
@@ -114,13 +129,14 @@ export function showcaseExportRenderer(project, resolveAsset, signal) {
         if (data.hasThree && !three) {
           const {createShowcaseThreeRenderer} = await import('./showcase-three.mjs');
           signal.throwIfAborted();
-          three = createShowcaseThreeRenderer();
+          three = createShowcaseThreeRenderer({transparentBackground});
         }
         tree = data.tree;
       }
       for (const {layer,tree:paint} of showcasePaintLayers(scene,frame,tree)) {
         if (layer.binding || layer.kind === 'composition') {
-          await drawComposition(context, paint, canvas.width, canvas.height, three?.render);
+          await drawComposition(context, paint, canvas.width, canvas.height, three?.render,
+            {transparentBackground,wrapped:!!scene.source});
           continue;
         }
         const {x,y} = showcasePosition(layer, frame);

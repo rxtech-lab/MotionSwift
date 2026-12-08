@@ -18,9 +18,10 @@ function resolutions({width,height}) {
   return [original, ...presets.filter(size => size.width !== original.width || size.height !== original.height)];
 }
 
-export default function ExportDialog({session,close,jobRef,changeAnswers}) {
+export default function ExportDialog({session,close,jobRef,changeAnswers,allowTransparency=false}) {
   const {project} = session;
   const {locale, copy} = useLocale();
+  const [format,setFormat] = useState('auto');
   const [resolution,setResolution] = useState('Original');
   const [fps,setFps] = useState(project.fps);
   const [progress,setProgress] = useState(null);
@@ -32,6 +33,7 @@ export default function ExportDialog({session,close,jobRef,changeAnswers}) {
   const sizes = resolutions(project);
   const rates = [...new Set([24,25,30,50,60,project.fps])].sort((a,b) => a-b);
   const frames = session.frames ?? totalFrames(project);
+  const transparentBackground = format === 'transparent-webm';
 
   useEffect(() => () => {
     running.current?.abort();
@@ -57,14 +59,15 @@ export default function ExportDialog({session,close,jobRef,changeAnswers}) {
     try {
       const {exportVideo} = await import('../../lib/editor/export-video.mjs');
       job.signal.throwIfAborted();
-      const {blob,extension} = await exportVideo(project, {width,height,fps,signal:job.signal,
+      const {blob,extension} = await exportVideo(project, {width,height,fps,transparentBackground,signal:job.signal,
         resolveAsset:id => blobs.get(id), renderFrame:session.renderFrame, soundtrack:session.soundtrack, onProgress:(done,total) => setProgress({done,total})});
       job.signal.throwIfAborted();
       downloadURL.current = URL.createObjectURL(blob);
       const name = project.name.replace(/[\\/]/g, '-').trim();
       setResult({url:downloadURL.current, filename:(name || copy.videoName)+extension, width, height, fps});
     } catch (failure) {
-      if (!job.signal.aborted) setError(failure.message || copy.exportFailed);
+      if (!job.signal.aborted) setError(transparentBackground && failure.name === 'NotSupportedError'
+        ? copy.transparentExportUnsupported : failure.message || copy.exportFailed);
     } finally {
       if (running.current === job) running.current = null;
       if (!job.signal.aborted) setProgress(null);
@@ -87,6 +90,13 @@ export default function ExportDialog({session,close,jobRef,changeAnswers}) {
       <div className="ms-export-actions"><a className="ms-account-action ms-export-download" href={result.url} download={result.filename}>
         <Download size={15} aria-hidden="true"/>{copy.downloadVideo}</a></div>
     </div> : <form onSubmit={start}>
+      {allowTransparency && <label>{copy.exportFormat}<select value={format} onChange={event => {
+        setFormat(event.target.value);
+        setError('');
+      }}>
+        <option value="auto">{copy.automaticVideoFormat}</option>
+        <option value="transparent-webm">{copy.transparentWebM}</option>
+      </select></label>}
       <label>{copy.resolution}<select value={resolution} onChange={event => setResolution(event.target.value)}>
         {sizes.map(size => <option key={size.label} value={size.label}>{size === sizes[0] ? copy.original : size.label} · {size.width} × {size.height}</option>)}
       </select></label>
@@ -94,6 +104,7 @@ export default function ExportDialog({session,close,jobRef,changeAnswers}) {
         {rates.map(rate => <option key={rate} value={rate}>{rate} fps{rate === project.fps ? copy.projectRate : ''}</option>)}
       </select></label>
       <small>{formatMessage(copy.exportSummary,{seconds:(frames/project.fps).toLocaleString(locale,{maximumFractionDigits:1})})}</small>
+      {transparentBackground && <small>{copy.transparentExportDetail}</small>}
       {error && <p className="ms-export-error" role="alert">{error}</p>}
       <div className="ms-export-actions"><button type="submit" className="ms-primary">{copy.exportVideo}</button></div>
     </form>}
