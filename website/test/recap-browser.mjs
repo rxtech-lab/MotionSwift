@@ -10,6 +10,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {chromium,expect} from '@playwright/test';
 import {seal} from '../lib/editor/account.mjs';
 import {recapDefaults,recapProject,sampleActivity} from '../lib/apps/recap-template.mjs';
+import {recapMessages} from '../lib/i18n/recap.mjs';
 
 const evidence = path.resolve(process.env.RECAP_TEST_OUTPUT || 'test-results/github-recap');
 mkdirSync(evidence,{recursive:true});
@@ -155,6 +156,8 @@ try {
   const png = await page.locator('canvas').evaluate(canvas => canvas.toDataURL('image/png').split(',')[1]);
   writeFileSync(path.join(evidence,'opening.png'),Buffer.from(png,'base64'));
   await page.screenshot({path:path.join(evidence,'sample.png'),fullPage:true});
+  await expect(page.getByRole('region',{name:'Flowcy recap assistant'})).toBeVisible();
+  await expect(page.getByRole('tablist',{name:'Video scenes'})).toBeVisible();
 
   const dialog = page.getByRole('dialog');
   await page.getByRole('button',{name:'Customize'}).click();
@@ -167,6 +170,18 @@ try {
   const sampleCalendarTime = assertExportedCalendar(sampleFile,shortSample,sampleMap);
   captureVideoFrame(sampleFile,sampleCalendarTime,'calendar-landscape-export.png');
   captureVideoFrame(sampleFile,(sceneStart(shortSample,sampleMap)+Math.floor(sampleMap.duration*.45))/shortSample.fps,'calendar-animation.png');
+  for (const id of ['languages','persona','outro']) {
+    const scene = shortSample.scenes.find(clip => clip.id === id);
+    assert.ok(scene,'Expected scene '+id);
+    captureVideoFrame(sampleFile,(sceneStart(shortSample,scene)+scene.duration-8)/shortSample.fps,id+'-landscape.png');
+  }
+  {
+    const streakScene = shortSample.scenes.find(clip => clip.id === 'streak');
+    const hlScene = shortSample.scenes.find(clip => clip.id === 'highlight');
+    captureVideoFrame(sampleFile,(sceneStart(shortSample,hlScene)+6)/shortSample.fps,'magic-move-mid.png');
+    assert.equal(hlScene.transition?.type,'magic-move');
+    assert.ok(streakScene.layers.some(l => l.magicId === 'cal-panel'));
+  }
   for (const id of ['streak','highlight']) {
     const scene = shortSample.scenes.find(clip => clip.id === id);
     const time = (sceneStart(shortSample,scene)+scene.duration-5)/shortSample.fps;
@@ -187,7 +202,7 @@ try {
   await waitForPixels(page,calendarProbes(map));
   await page.locator('canvas').screenshot({path:path.join(evidence,'calendar-landscape.png')});
   const repositories = landscape.scenes.find(scene => scene.id === 'repositories');
-  await expect(page.getByText('14 clips',{exact:true})).toBeVisible();
+  await expect(page.getByText('17 clips',{exact:true})).toBeVisible();
   await seek.fill(String(sceneStart(landscape,repositories)+landscape.fps*2));
   await waitForPixels(page,repositories.layers.filter(layer => layer.name.startsWith('Language color ')).map(pixelProbe));
   await page.locator('canvas').screenshot({path:path.join(evidence,'repositories-landscape.png')});
@@ -221,7 +236,7 @@ try {
     const calendarTime = assertExportedCalendar(filename,cut,cut.scenes.find(scene => scene.id === 'heatmap'));
     if (seconds === 30) {
       captureVideoFrame(filename,calendarTime,'calendar-portrait.png');
-      for (const id of ['streak','highlight']) {
+      for (const id of ['streak','highlight','outro']) {
         const scene = cut.scenes.find(clip => clip.id === id);
         captureVideoFrame(filename,(sceneStart(cut,scene)+scene.duration-5)/cut.fps,id+'-portrait.png');
       }
@@ -238,6 +253,19 @@ try {
   await page.setViewportSize({width:390,height:844});
   await page.screenshot({path:path.join(evidence,'mobile.png'),fullPage:true});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),false);
+  await page.setViewportSize({width:1280,height:920});
+  await Promise.all([
+    page.waitForURL(/\/ja\/examples\/github-recap$/),
+    page.getByLabel('Language').selectOption('ja'),
+  ]);
+  const ja = recapMessages('ja');
+  await expect(page.getByRole('button',{name:ja.customize})).toBeVisible();
+  await expect(page.getByRole('tab',{name:new RegExp(ja.sceneOpening)})).toBeVisible();
+  await page.getByRole('button',{name:ja.customize}).click();
+  await dialog.getByLabel(ja.videoLanguage).selectOption('zh-CN');
+  await expect(dialog.getByLabel(ja.fieldTitle)).toHaveValue(recapMessages('zh-CN').defaultOpeningTitle);
+  await dialog.getByRole('button',{name:ja.applyChanges}).click();
+  await expect(page.getByRole('tab',{name:new RegExp(recapMessages('zh-CN').sceneOpening)})).toBeVisible();
   assert.deepEqual(errors,[]);
 } finally {
   await browser?.close();

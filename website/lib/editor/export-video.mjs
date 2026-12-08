@@ -28,7 +28,8 @@ export async function exportVideo(project,{width,height,fps,resolveAsset,signal,
   const frames = renderFrame ? project.frames : wasm.totalFrames(project);
   if (!frames) throw Error('Add a scene before exporting a video.');
   const frameCount = Math.ceil(frames*fps/project.fps);
-  const mix = soundtrack ? await scheduleMusic(await loadMusic(soundtrack.url,signal),soundtrack,frameCount/fps,signal) : null;
+  const audioSource = soundtrack?.blob || soundtrack?.url;
+  const mix = soundtrack && audioSource ? await scheduleMusic(await loadMusic(audioSource,signal),soundtrack,frameCount/fps,signal) : null;
   const alpha = transparentBackground ? 'keep' : 'discard';
   for await (const settings of encodings(width,height,fps,mix,alpha)) {
     signal.throwIfAborted();

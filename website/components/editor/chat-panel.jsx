@@ -1,9 +1,10 @@
 'use client';
 
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {ArrowUp,ChevronDown,Cpu,MessageSquare,Plus,Square} from 'lucide-react';
+import {MessageSquare,Plus} from 'lucide-react';
 import {useLocale} from '@/components/locale';
-import {startFlowcyCheckout} from './chat-account';
+import {FlowcyAccountGate} from '@/components/flowcy/account-gate';
+import {FlowcyComposer} from '@/components/flowcy/composer';
 import {Dialog} from './shell';
 import Usage from './usage';
 
@@ -43,12 +44,6 @@ export default function ChatPanel({id,chatId,chats,onOpenChat,turns,latestPrompt
     focusPrompt();
   }
 
-  async function checkout() {
-    setAccountIssue('');
-    try {await startFlowcyCheckout();}
-    catch {setAccountIssue(flowcy.checkoutUnavailable);account.refresh();}
-  }
-
   return <aside id={id} className="ms-chat" aria-label={flowcy.chat}>
     <header className="ms-panel-head ms-chat-head">
       <MessageSquare size={17} aria-hidden="true"/>
@@ -71,13 +66,9 @@ export default function ChatPanel({id,chatId,chats,onOpenChat,turns,latestPrompt
     </div>
     <div className="ms-chat-footer">
       {(issue || accountIssue) && <p className="ms-chat-error" role="alert">{issue || accountIssue}</p>}
-      {account.state === 'signed_out' && <a className="ms-account-action" href={'/api/flowcy/sign-in?returnTo='+encodeURIComponent(returnTo)}>{flowcy.signIn}</a>}
-      {account.state === 'free' && <div className="ms-entitlement"><p>{flowcy.requiresSubscription}</p>
-        <button type="button" className="ms-account-action" onClick={checkout}>{flowcy.purchase}</button></div>}
-      {account.state.endsWith('_unavailable') && <div className="ms-entitlement" role="status"><p>{flowcy[account.state]}</p>
-        <button type="button" onClick={account.refresh}>{flowcy.refresh}</button></div>}
+      <FlowcyAccountGate account={account} returnTo={returnTo} onError={setAccountIssue}/>
       {pendingMessage ? <p className="ms-chat-hint">{pendingMessage}</p>
-        : <ChatComposer {...composer} inputRef={promptInput} model={account.model} models={account.models}
+        : <FlowcyComposer {...composer} inputRef={promptInput} model={account.model} models={account.models}
             onModelChange={account.selectModel} canSend={canSend} busy={busy} onSend={send}/>}
     </div>
     {showChats && <Dialog title={flowcy.chats} onClose={() => setShowChats(false)}>
@@ -89,40 +80,4 @@ export default function ChatPanel({id,chatId,chats,onOpenChat,turns,latestPrompt
       </ul>}
     </Dialog>}
   </aside>;
-}
-
-function ChatComposer({draft,onDraftChange,model,models,onModelChange,canSend,busy,
-  onSend,onStop,inputRef,promptLabel,maxLength}) {
-  const {copy:{flowcy,cancel}} = useLocale();
-  const ready = canSend && !busy && !!draft.trim();
-  return <form className="ms-composer" onSubmit={event => {
-    event.preventDefault();
-    if (ready) onSend(draft.trim());
-  }}>
-    <textarea id="ms-prompt" ref={inputRef} aria-label={promptLabel ?? flowcy.prompt} value={busy ? '' : draft}
-      readOnly={busy} maxLength={maxLength} rows={2} placeholder={flowcy.message}
-      onChange={event => onDraftChange(event.target.value)} onKeyDown={event => {
-        if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-          event.preventDefault();
-          if (ready) event.currentTarget.form.requestSubmit();
-        }
-      }}/>
-    <div className="ms-compose-bar">
-      <label className="ms-model-picker">
-        <Cpu size={16} aria-hidden="true"/>
-        <select aria-label={flowcy.flowcyModel} value={model} disabled={!canSend || busy || !models.length}
-          onChange={event => onModelChange(event.target.value)}>
-          {!models.length && <option value="">{flowcy.model}</option>}
-          {models.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select>
-        <ChevronDown size={13} aria-hidden="true"/>
-      </label>
-      {busy && onStop
-        ? <button type="button" className="ms-send" aria-label={cancel} title={flowcy.stop} onClick={onStop}>
-            <Square size={13} aria-hidden="true"/>
-          </button>
-        : <button type="submit" className="ms-send" aria-label={flowcy.send} title={flowcy.sendMessage}
-            disabled={!ready}><ArrowUp size={18} aria-hidden="true"/></button>}
-    </div>
-  </form>;
 }

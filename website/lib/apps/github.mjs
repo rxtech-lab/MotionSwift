@@ -12,26 +12,50 @@ const groups = {
   issues:'issueContributionsByRepository',reviews:'pullRequestReviewContributionsByRepository',
 };
 const recapQuery = `query Recap($login:String!,$from:DateTime!,$to:DateTime!) {
-  user(login:$login) { contributionsCollection(from:$from,to:$to) {
-    contributionCalendar { weeks { contributionDays { date contributionCount contributionLevel } } }
-    commits:totalCommitContributions issues:totalIssueContributions
-    pullRequests:totalPullRequestContributions reviews:totalPullRequestReviewContributions
-    ${Object.entries(groups).map(([key,field]) => `repos_${key}:${field}(maxRepositories:12) {
-      repository { nameWithOwner visibility stargazerCount primaryLanguage {name color} }
-      contributions(first:1) { totalCount }
-    }`).join('\n')}
-  } }
+  user(login:$login) {
+    name avatarUrl createdAt followers { totalCount }
+    contributionsCollection(from:$from,to:$to) {
+      contributionCalendar { weeks { contributionDays { date contributionCount contributionLevel } } }
+      commits:totalCommitContributions issues:totalIssueContributions
+      pullRequests:totalPullRequestContributions reviews:totalPullRequestReviewContributions
+      newRepos:totalRepositoryContributions privateCount:restrictedContributionsCount
+      reposTouched:totalRepositoriesWithContributedCommits
+      ${Object.entries(groups).map(([key,field]) => `repos_${key}:${field}(maxRepositories:12) {
+        repository { nameWithOwner visibility stargazerCount forkCount description primaryLanguage {name color} }
+        contributions(first:1) { totalCount }
+      }`).join('\n')}
+    }
+  }
 }`;
 const levels = ['NONE','FIRST_QUARTILE','SECOND_QUARTILE','THIRD_QUARTILE','FOURTH_QUARTILE'];
 
-function recapDetails(collection) {
+function languageBreakdown(repositories) {
+  const tally = new Map();
+  for (const repo of repositories) {
+    if (!repo.language) continue;
+    const weight = (repo.commitDays ?? 0) + (repo.pullRequests ?? 0)*2 + (repo.reviews ?? 0) + (repo.issues ?? 0);
+    if (!weight) continue;
+    const entry = tally.get(repo.language) ?? {name:repo.language,color:repo.color || '#8b949e',count:0};
+    entry.count += weight;
+    tally.set(repo.language,entry);
+  }
+  const ranked = [...tally.values()].sort((a,b) => b.count-a.count || a.name.localeCompare(b.name));
+  const total = ranked.reduce((sum,item) => sum+item.count,0);
+  if (!total) return [];
+  return ranked.slice(0,5).map(item => ({...item,share:Math.round(item.count/total*1000)/1000}));
+}
+
+function recapDetails(user) {
+  const collection = user.contributionsCollection;
   const repos = new Map();
   for (const key of Object.keys(groups)) {
     for (const {repository,contributions} of collection['repos_'+key] ?? []) {
       if (repository?.visibility !== 'PUBLIC' || !repository.nameWithOwner || !contributions?.totalCount) continue;
       const name = repository.nameWithOwner;
       const repo = repos.get(name) ?? {name,language:repository.primaryLanguage?.name ?? null,
-        color:repository.primaryLanguage?.color ?? null,stars:repository.stargazerCount};
+        color:repository.primaryLanguage?.color ?? null,stars:repository.stargazerCount,
+        ...(repository.forkCount ? {forks:repository.forkCount} : {}),
+        ...(repository.description ? {description:repository.description} : {})};
       repo[key] = contributions.totalCount;
       repos.set(name,repo);
     }
@@ -40,7 +64,27 @@ function recapDetails(collection) {
     (b.commitDays ?? 0)-(a.commitDays ?? 0) || (b.pullRequests ?? 0)-(a.pullRequests ?? 0) ||
     (b.reviews ?? 0)-(a.reviews ?? 0) || (b.issues ?? 0)-(a.issues ?? 0) || a.name.localeCompare(b.name));
   const {commits,issues,pullRequests,reviews} = collection;
-  return {repositories:repositories.slice(0,3),mix:{commits,issues,pullRequests,reviews}};
+  const languages = languageBreakdown(repositories);
+  const totalStars = repositories.reduce((sum,repo) => sum+(repo.stars ?? 0),0);
+  const impact = {
+    reposTouched:Number.isFinite(collection.reposTouched) ? collection.reposTouched : repositories.length,
+    newRepos:Number.isFinite(collection.newRepos) ? collection.newRepos : 0,
+    privateCount:Number.isFinite(collection.privateCount) ? collection.privateCount : 0,
+    totalStars,
+  };
+  const profile = (user.name || user.avatarUrl || user.createdAt || Number.isFinite(user.followers?.totalCount)) ? {
+    ...(user.name ? {name:user.name} : {}),
+    ...(user.avatarUrl ? {avatarUrl:user.avatarUrl} : {}),
+    ...(user.createdAt ? {createdAt:user.createdAt} : {}),
+    ...(Number.isFinite(user.followers?.totalCount) ? {followers:user.followers.totalCount} : {}),
+  } : undefined;
+  return {
+    repositories:repositories.slice(0,3),
+    mix:{commits,issues,pullRequests,reviews},
+    languages,
+    impact,
+    ...(profile ? {profile} : {}),
+  };
 }
 const cacheTime = 20 * 60 * 1000;
 const rateLimit = new Set(['RATE_LIMITED','ABUSE_DETECTED']);
@@ -100,7 +144,7 @@ export async function queryGitHub(username,year,signal,token,{recap=false}={}) {
       const level = levels.indexOf(contributionLevel);
       return {date,count,...(recap && level >= 0 && {level})};
     })));
-    result = {cells,total:cells.reduce((sum,cell) => sum+cell.count,0),...(recap && recapDetails(user.contributionsCollection))};
+    result = {cells,total:cells.reduce((sum,cell) => sum+cell.count,0),...(recap && recapDetails(user))};
   } else {
     if (typeof user.login !== 'string') throw new GitHubError('GitHub returned an unreadable profile.',502);
     result = {login:user.login,name:user.name ?? ''};

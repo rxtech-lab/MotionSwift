@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import {createHash,randomBytes} from 'node:crypto';
 import test from 'node:test';
 import {finishRecapLogin,recapActivity,signOutRecap,startRecapLogin} from '../lib/apps/recap-auth.mjs';
-import {recapDefaults,recapPalettes,recapProject,sampleActivity} from '../lib/apps/recap-template.mjs';
+import {recapDefaults,recapDefaultsForLocale,recapFieldsForLocale,recapPalettes,recapProject,recapStats,sampleActivity} from '../lib/apps/recap-template.mjs';
+import {applySceneOperations} from '../lib/apps/recap-agent.mjs';
+import {clearLocalRecap,loadLocalRecap,saveLocalRecap} from '../lib/apps/recap-storage.mjs';
+import {recapMessages} from '../lib/i18n/recap.mjs';
+import {locales} from '../lib/i18n/routing.mjs';
 
 test('recap authorizes the browser, then uses the verified GitHub identity for calendar requests',async t => {
   const origin = 'https://recap.example';
@@ -62,6 +66,8 @@ test('recap authorizes the browser, then uses the verified GitHub identity for c
   assert.equal(data.cells.find(cell => cell.date==='2024-02-29').level,3);
   assert.deepEqual(data.mix,{commits:7,reviews:1,issues:0,pullRequests:3});
   assert.deepEqual(data.repositories,[{name:'recap-user/atlas',language:'Swift',color:'#f05138',stars:23,commitDays:3,pullRequests:3}]);
+  assert.equal(data.languages[0].name,'Swift');
+  assert.equal(data.impact.totalStars,23);
   assert.equal(calls,3);
   assert.equal(signOutRecap(new Request(origin,{headers:{origin:'https://different.example'}})).status,403);
   assert.match(signOutRecap(new Request(origin,{headers:{origin}})).headers.get('set-cookie'),/Max-Age=0/);
@@ -74,7 +80,7 @@ test('the template binds title, palette, orientation and actual activity across 
   const project = recapProject(activity,{...recapDefaults,title:'Shipped it',format:'portrait',theme:'orchid'});
   assert.equal(project.width/project.height,9/16);
   assert.equal(project.frames/project.fps,60);
-  for (const [length,clips] of [['30',8],['60',14],['90',24]]) {
+  for (const [length,clips] of [['30',11],['60',17],['90',27]]) {
     const cut = recapProject(activity,{...recapDefaults,length});
     assert.equal(cut.scenes.length,clips);
     assert.equal(cut.frames,cut.scenes.reduce((sum,scene) => sum+scene.duration,0));
@@ -82,14 +88,14 @@ test('the template binds title, palette, orientation and actual activity across 
     assert.ok(cut.scenes.every(scene => scene.layers.every(layer => layer.duration > 0 && layer.from+layer.duration <= scene.duration)));
   }
   const [opening,stats] = project.scenes;
-  const highlight = project.scenes.at(-1);
+  const highlight = project.scenes.find(s => s.id === 'highlight');
   assert.equal(opening.layers.find(l => l.name === 'Title').text,'Shipped it');
   assert.equal(stats.background,'#efb6ff');
   assert.equal(stats.layers.find(l => l.name === 'Total').text,'9');
   assert.equal(highlight.layers.find(l => l.name === 'Days').text,'1 active day');
   assert.equal(highlight.layers.find(l => l.name === 'Month').text,'March');
   const empty = recapProject({...activity,total:0,cells:[]},recapDefaults);
-  assert.equal(empty.scenes.at(-1).layers.find(l => l.name === 'Month').text,'No activity');
+  assert.equal(empty.scenes.find(s => s.id === 'highlight').layers.find(l => l.name === 'Month').text,'No activity');
 });
 
 test('extended recaps calculate weekday, week, bookends and contribution milestones from the year calendar',() => {
@@ -175,4 +181,118 @@ test('streak and highlights calendars mark the actual endpoints, active days and
     assert.equal(layer(emptyStreak,'Streak status').text,'No contributions this year');
     assert.deepEqual(pulses(emptyStreak),[]);
   }
+});
+
+test('recap includes Magic Move anchors, enriched insights, and persona & language scenes',() => {
+  const activity = sampleActivity(2025);
+  const stats = recapStats(activity);
+  assert.ok(stats.persona?.title);
+  assert.ok(stats.languages.length > 0);
+  assert.equal(stats.weekdayPct + stats.weekendPct,100);
+  assert.ok(stats.consistencyPct > 0 && stats.consistencyPct <= 100);
+  assert.ok(stats.momentumLabel.length > 0);
+
+  const magicCut = recapProject(activity,{...recapDefaults,transitions:'magic',length:'30'});
+  assert.ok(magicCut.scenes.some(s => s.id === 'languages'));
+  assert.ok(magicCut.scenes.some(s => s.id === 'persona'));
+  assert.ok(magicCut.scenes.some(s => s.transition?.type === 'magic-move'));
+  const streak = magicCut.scenes.find(s => s.id === 'streak');
+  const highlight = magicCut.scenes.find(s => s.id === 'highlight');
+  assert.equal(highlight.transition?.type,'magic-move');
+  assert.ok(streak.layers.some(l => l.magicId === 'cal-panel'));
+  assert.ok(highlight.layers.some(l => l.magicId === 'cal-panel'));
+
+  const snappyCut = recapProject(activity,{...recapDefaults,transitions:'snappy',length:'30'});
+  assert.ok(snappyCut.scenes.slice(1).every(s => s.transition?.type === 'crossfade'));
+});
+
+test('recap video, stats, and customization fields support all site locales and explicit video language override',() => {
+  const activity = sampleActivity(2025);
+  for (const locale of locales) {
+    const messages = recapMessages(locale);
+    assert.ok(Object.values(messages).every(value => typeof value === 'string' && value.length > 0),`Missing messages for ${locale}`);
+    const fields = recapFieldsForLocale(locale);
+    const defaults = recapDefaultsForLocale(locale);
+    assert.equal(fields.find(f => f.id === 'title').label,messages.fieldTitle);
+    assert.equal(defaults.title,messages.defaultOpeningTitle);
+    const stats = recapStats(activity,locale);
+    assert.equal(stats.persona.badge,messages.personaBadge);
+    for (const format of ['landscape','portrait']) {
+      const cut = recapProject(activity,{...defaults,format,length:'90'},locale);
+      assert.equal(cut.locale,locale);
+      assert.equal(cut.scenes[0].name,messages.sceneOpening);
+      assert.equal(cut.scenes[0].layers.find(l => l.name === 'Title').text,messages.defaultOpeningTitle);
+      assert.equal(cut.scenes[0].layers.find(l => l.name === 'Calendar caption').text,messages.contributionCalendar);
+      assert.equal(cut.scenes[0].layers.find(l => l.name === 'Legend low').text,messages.less);
+      assert.equal(cut.scenes[0].layers.find(l => l.name === 'Legend high').text,messages.more);
+      const activityScene = cut.scenes.find(s => s.id === 'activity');
+      assert.equal(activityScene.layers.find(l => l.name === 'Total').countLocale,locale);
+      assert.equal(activityScene.layers.find(l => l.name === 'Metric').text,messages.contributionsLower);
+      const streak = cut.scenes.find(s => s.id === 'streak');
+      assert.equal(streak.layers.find(l => l.name === 'Heading').text,messages.longestStreakHeading);
+      assert.ok(streak.layers.find(l => l.name === 'Legend swatch Start / end'));
+      assert.equal(streak.layers.find(l => l.name === 'Legend Start / end').text,messages.legendStartEnd);
+      const persona = cut.scenes.find(s => s.id === 'persona');
+      assert.equal(persona.layers.find(l => l.name === 'Persona title').text,stats.persona.title);
+      for (const scene of cut.scenes) {
+        for (const layer of scene.layers) {
+          if (layer.kind === 'text') {
+            assert.ok(layer.x >= 0 && layer.x < cut.width,`Text layer ${scene.id}/${layer.name} out of bounds in ${locale} ${format}: x=${layer.x}`);
+            assert.ok(layer.fontSize > 0,`Text layer ${scene.id}/${layer.name} invalid fontSize in ${locale} ${format}`);
+          }
+        }
+      }
+    }
+  }
+  // Explicit video language override takes precedence over page locale.
+  const jaInEn = recapProject(activity,{...recapDefaults,title:'',language:'ja',length:'30'},'en');
+  assert.equal(jaInEn.locale,'ja');
+  assert.equal(jaInEn.scenes[0].name,recapMessages('ja').sceneOpening);
+  assert.equal(jaInEn.scenes[0].layers.find(l => l.name === 'Title').text,recapMessages('ja').defaultOpeningTitle);
+});
+
+test('applySceneOperations edits scenes, layers, transitions, and recalculates frame totals',() => {
+  const activity = sampleActivity(2025);
+  const base = recapProject(activity,{...recapDefaults,length:'30'});
+  const project = applySceneOperations(base,[
+    {op:'set_scene',sceneId:'intro',background:'#101420',transitionType:'zoom-through',transitionDuration:12},
+    {op:'set_layer',sceneId:'intro',layerName:'Title',text:'Code Odyssey',color:'#ffdd66'},
+    {op:'add_text',sceneId:'intro',name:'Subtitle',text:'Built with MotionSwift',x:60,y:210,fontSize:28,color:'#ffffff'},
+    {op:'add_scene',name:'Thank you',background:'#080c14',duration:48,transitionType:'magic-move',
+      eyebrow:'OUTRO',headline:'See you next year',subtitle:'Keep shipping'},
+  ]);
+  const intro = project.scenes.find(s => s.id === 'intro');
+  assert.equal(intro.background,'#101420');
+  assert.equal(intro.transition.type,'zoom-through');
+  assert.equal(intro.layers.find(l => l.name === 'Title').text,'Code Odyssey');
+  assert.equal(intro.layers.find(l => l.name === 'Subtitle').text,'Built with MotionSwift');
+  assert.ok(project.scenes.some(s => s.name === 'Thank you'));
+  assert.equal(project.frames,project.scenes.reduce((sum,s) => sum+s.duration,0));
+});
+
+test('local recap storage saves, loads, and clears per (username, year) cleanly',async t => {
+  const store = new Map();
+  const prevStorage = globalThis.localStorage;
+  globalThis.localStorage = {
+    get length() { return store.size; },
+    key:i => [...store.keys()][i] ?? null,
+    getItem:k => store.has(k) ? store.get(k) : null,
+    setItem:(k,v) => store.set(k,String(v)),
+    removeItem:k => store.delete(k),
+  };
+  t.after(() => {
+    if (prevStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevStorage;
+  });
+  const blob = new Blob([new Uint8Array([1,2,3,4])],{type:'image/png'});
+  const blobs = new Map([['img-1',blob]]);
+  const project = {assets:[{id:'img-1',kind:'image',name:'Backdrop'}],scenes:[]};
+  await saveLocalRecap('octocat',2025,{answers:{...recapDefaults,theme:'orchid'},project,customized:true,chat:[{prompt:'Hi',reply:'Done'}]},blobs,null);
+  const loaded = await loadLocalRecap('octocat',2025);
+  assert.equal(loaded.record.answers.theme,'orchid');
+  assert.equal(loaded.record.customized,true);
+  assert.equal(loaded.blobs.size,1);
+  assert.equal(loaded.blobs.get('img-1').size,4);
+  await clearLocalRecap('octocat',2025);
+  assert.equal(await loadLocalRecap('octocat',2025),null);
 });
