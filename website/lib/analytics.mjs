@@ -78,6 +78,11 @@ export function trackPageView(pathname, {restored = false} = {}) {
   const {origin, hostname} = window.location;
   const {path, title, route} = reportPage(pathname);
   const location = origin + path;
+  // The editor assigns a saved project ID to the current document after opening a template.
+  if (!restored && lastPage?.context.page_location === location && unlocalizedPath(lastPage.pathname) === '/editor/new') {
+    lastPage.pathname = pathname;
+    return;
+  }
   // Apply the sanitized context to automatic engagement events, too.
   const context = {
     page_location: location,
