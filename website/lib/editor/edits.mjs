@@ -27,12 +27,6 @@ const operations = [
   operation('remove_layer',{layerId:id}),
 ];
 
-export const editTool = {kind:'custom', name:'apply_scene_edit',
-  description:'Apply one atomic batch of local scene edits. Frame bounds are inclusive at the start and exclusive at the end. Use the supplied IDs. Choose fresh IDs for new scenes and layers. Omit expression-driven coordinates.',
-  inputSchema:{type:'object', additionalProperties:false, required:['operations'], properties:{
-    operations:{type:'array', minItems:1, maxItems:32, items:{oneOf:operations}},
-  }}};
-
 function checkInput(input, schema) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('Invalid edit');
   if (Object.keys(input).some(key => !Object.hasOwn(schema.properties,key))) throw Error('Unknown edit property');
@@ -48,6 +42,12 @@ function checkInput(input, schema) {
   }
 }
 
+function checkOperation(change) {
+  const schema = operations.find(s => s.properties.op.const === change?.op);
+  if (!schema) throw Error('Unsupported scene operation');
+  checkInput(change,schema);
+}
+
 function inside(scene, from, length) {
   if (from + length > scene.duration) throw Error('Layer ends after the scene');
 }
@@ -61,9 +61,7 @@ export function applyOperations(project, batch) {
     ids.add(value);
   }
   for (const change of batch) {
-    const schema = operations.find(s => s.properties.op.const === change?.op);
-    if (!schema) throw Error('Unsupported scene operation');
-    checkInput(change,schema);
+    checkOperation(change);
     if (change.op === 'create_scene') {
       if (next.scenes.length >= 64 || totalFrames(next) + change.duration > 18000) throw Error('Project duration or scene limit reached');
       fresh(change.sceneId);

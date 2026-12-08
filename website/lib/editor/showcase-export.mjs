@@ -1,4 +1,5 @@
 import {showcasePaintLayers,showcasePosition,showcaseRuntime,visible} from './showcase-frame.mjs';
+import {openSceneSource} from './sources.mjs';
 
 function waitFor(target, event, start, signal, errorMessage) {
   return new Promise((resolve, reject) => {
@@ -23,25 +24,40 @@ function waitFor(target, event, start, signal, errorMessage) {
 }
 
 const unitless = new Set(['flex','flexGrow','flexShrink','fontWeight','lineHeight','opacity','zIndex']);
+const svgNamespace = 'http://www.w3.org/2000/svg';
 
-function toDOM(node) {
+function threeImage(canvas) {
+  // SVG images paint synchronously when the surrounding SVG composition is decoded in WebKit.
+  const svg = document.createElementNS(svgNamespace, 'svg');
+  const image = document.createElementNS(svgNamespace, 'image');
+  svg.style.display = 'block';
+  svg.setAttribute('viewBox', `0 0 ${canvas.width} ${canvas.height}`);
+  svg.setAttribute('preserveAspectRatio', 'none');
+  image.setAttribute('width', canvas.width);
+  image.setAttribute('height', canvas.height);
+  image.setAttribute('href', canvas.toDataURL());
+  svg.append(image);
+  return svg;
+}
+
+function toDOM(node, renderThree) {
   if (node.type === '#text') return document.createTextNode(node.text);
-  const element = document.createElement(node.type);
+  const element = node.type === 'ms-three' ? threeImage(renderThree(node.scene)) : document.createElement(node.type);
   for (const [key,value] of Object.entries(node.style ?? {})) {
     element.style[key] = typeof value === 'number' && !unitless.has(key) ? `${value}px` : value;
   }
   if (node.type === 'img') element.src = node.src;
-  else element.append(...node.children.map(toDOM));
+  else if (node.type !== 'ms-three') element.append(...node.children.map(child => toDOM(child, renderThree)));
   return element;
 }
 
-async function drawComposition(context, tree, width, height) {
+async function drawComposition(context, tree, width, height, renderThree) {
   if (!tree) return;
   const contents = document.createElement('div');
   Object.assign(contents.style, {position:'relative',width:'100%',height:'100%',color:'#000'});
-  contents.append(toDOM(tree));
+  contents.append(toDOM(tree, renderThree));
   const html = new XMLSerializer().serializeToString(contents);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+  const svg = `<svg xmlns="${svgNamespace}" width="${width}" height="${height}">
     <style>foreignObject * { box-sizing:border-box; margin:0; padding:0; } img { display:block; }</style>
     <foreignObject width="100%" height="100%">${html}</foreignObject>
   </svg>`;
@@ -53,7 +69,8 @@ async function drawComposition(context, tree, width, height) {
 
 export function showcaseExportRenderer(project, resolveAsset, signal) {
   const media = new Map();
-  let worker;
+  const sources = new Map();
+  let worker, three;
 
   async function videoFrame(layer, time) {
     const asset = project.assets.find(item => item.id === layer.assetId);
@@ -86,16 +103,24 @@ export function showcaseExportRenderer(project, resolveAsset, signal) {
       context.fillRect(0, 0, canvas.width, canvas.height);
       const base = scene.layers.find(layer => layer.kind === 'composition');
       let tree;
-      if (visible(base, frame)) {
+      if (visible(base,frame) && scene.source) {
+        if (!sources.has(scene.id)) sources.set(scene.id,await openSceneSource(scene.source,signal));
+        tree = await sources.get(scene.id).sample(frame-base.from);
+      } else if (visible(base, frame)) {
         worker ??= new Worker(showcaseRuntime);
-        const request = {composition:scene.composition, frame:frame-base.from};
+        const request = {composition:scene.composition, frame:frame-base.from, cameraKeys:base.cameraKeys};
         const {data} = await waitFor(worker, 'message', () => worker.postMessage(request), signal, 'Could not load the showcase renderer');
         if (data.error) throw Error(data.error);
+        if (data.hasThree && !three) {
+          const {createShowcaseThreeRenderer} = await import('./showcase-three.mjs');
+          signal.throwIfAborted();
+          three = createShowcaseThreeRenderer();
+        }
         tree = data.tree;
       }
       for (const {layer,tree:paint} of showcasePaintLayers(scene,frame,tree)) {
         if (layer.binding || layer.kind === 'composition') {
-          await drawComposition(context, paint, canvas.width, canvas.height);
+          await drawComposition(context, paint, canvas.width, canvas.height, three?.render);
           continue;
         }
         const {x,y} = showcasePosition(layer, frame);
@@ -112,6 +137,8 @@ export function showcaseExportRenderer(project, resolveAsset, signal) {
     },
     release() {
       worker?.terminate();
+      three?.release();
+      for (const source of sources.values()) source.release();
       for (const {video,url} of media.values()) {
         video.removeAttribute('src');
         video.load();

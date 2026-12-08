@@ -3,9 +3,11 @@ import {useEffect, useRef, useState} from 'react';
 import {loadProject, sceneAt} from '@motionswift/wasm';
 import {showcasePosition, visible} from '../../lib/editor/showcase-frame.mjs';
 import {PreviewText, usePreviewScale, useTextActivation} from './inline-text';
+import {useLocale} from '@/components/locale';
 
 export default function Preview({session,frame,onError,editingText,editText,finishText}) {
   const {project} = session;
+  const {copy} = useLocale();
   const canvas = useRef(null);
   const [viewport,scale] = usePreviewScale(project.width);
   const [renderer,setRenderer] = useState(null);
@@ -43,7 +45,7 @@ export default function Preview({session,frame,onError,editingText,editText,fini
   return <div className="ms-stage">
     <div className="ms-canvas-viewport" ref={viewport} style={{'--ratio':project.width+'/'+project.height}} {...activation}>
       <canvas ref={canvas} width={project.width} height={project.height}
-        aria-label="Scene preview" data-frame={drawn?.frame} data-revision={drawn?.revision}/>
+        aria-label={copy.preview} data-frame={drawn?.frame} data-revision={drawn?.revision}/>
       {drawn && !error && <div className="ms-canvas-text" style={{width:project.width,height:project.height,transform:`scale(${scale})`}}>
         {drawn.scene.layers.filter(layer => visible(layer,drawn.local)).map(layer => {
           const {x,y} = showcasePosition(layer,drawn.local);
@@ -56,6 +58,6 @@ export default function Preview({session,frame,onError,editingText,editText,fini
         })}
       </div>}
     </div>
-    {(!renderer || error) && <div className="ms-preview-status" role="status">{error || 'Loading renderer…'}
-      {error && <button onClick={()=>retry(n=>n+1)}>Retry preview</button>}</div>}</div>;
+    {(!renderer || error) && <div className="ms-preview-status" role="status">{error || copy.loadRenderer}
+      {error && <button onClick={()=>retry(n=>n+1)}>{copy.retryPreview}</button>}</div>}</div>;
 }

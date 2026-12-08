@@ -5,7 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {loadPortable, resources} from '../tests/tools/portable.mjs';
 
-import {browserRuntime} from './browser-runtime.mjs';
+import {browserFilesRuntime, browserRuntime} from './browser-runtime.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const dest = path.join(root, 'npm/wasm');
@@ -54,6 +54,7 @@ for (const [id, entries] of Object.entries({
 catalog.Blank = {...catalog.Title, background:'#132923', layers:[]};
 fs.writeFileSync(path.join(assets,'runtime.js'),bundle + '\nglobalThis.__ms_layerIds = ' + JSON.stringify(layerIds) + ';\n');
 fs.writeFileSync(path.join(dest, 'catalog.js'), 'export const catalog = ' + JSON.stringify(catalog, null, 2) + ';\n');
+fs.writeFileSync(path.join(assets, 'files-worker.js'), browserFilesRuntime());
 const target = path.join(root, 'native/target');
 execFileSync(process.env.CARGO || 'cargo', ['build','--manifest-path', path.join(root,'native/Cargo.toml'),
   '--locked','-p','motionswift-browser','--target','wasm32-unknown-unknown','--release','--target-dir',target], {stdio:'inherit'});

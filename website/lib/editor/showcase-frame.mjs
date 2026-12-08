@@ -4,6 +4,12 @@ export function visible(layer, frame) {
   return layer && frame >= layer.from && frame < layer.from + layer.duration;
 }
 
+export function withCameraKey(keys = [], frame, pose) {
+  const next = keys.filter(key => key.frame !== frame);
+  if (pose) next.push({...pose, frame});
+  return next;
+}
+
 export function showcasePosition(layer, frame) {
   const age = frame - layer.from;
   const rise = layer.entrance === 'rise' ? 48 * Math.max(0, 1 - age / 15) ** 2 : 0;

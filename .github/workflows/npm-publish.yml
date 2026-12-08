@@ -140,7 +140,7 @@ jobs:
     if: github.event_name == 'release'
     needs: [launcher, mac, amd, arm, install]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     permissions:
       contents: read
       id-token: write
@@ -154,8 +154,6 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - name: Publish natives, verify registry integrity, then publish and verify launcher
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: node scripts/publish-npm.mjs release tarballs "$VERSION"
 
   browser-package:
@@ -229,7 +227,6 @@ jobs:
           path: wasm-archive
       - name: Publish the verified bytes
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           EXPECTED: ${{ needs.browser-package.outputs.digest }}
         run: node scripts/publish-wasm.mjs "wasm-archive/motionswift-wasm-$VERSION.tgz" "$VERSION" "$EXPECTED"
       - run: npm ci --prefix tests && npm ci --prefix website

@@ -48,7 +48,11 @@ export async function debounceChecks(p,site) {
   await draw(p,24);
   await expect(p.locator('[data-save]')).toHaveAttribute('data-save','saving');
   await p.getByRole('link',{name:'Back to gallery'}).click();
-  await p.getByRole('link',{name:'Open Saved before leaving'}).click();
+  const reopened = p.getByRole('link',{name:'Open Saved before leaving'});
+  await expect(reopened).toBeVisible();
+  // The save was flushed while time was paused. Let the reopened page hydrate on its own clock.
+  await p.clock.resume();
+  await reopened.click();
   await expect(p).toHaveURL(url);
   await expect(p.getByRole('slider',{name:'Playhead'})).toHaveValue('24');
   assert.equal((await record(p)).name,'Saved before leaving');
@@ -63,7 +67,18 @@ export async function debounceChecks(p,site) {
 
 export async function storageChecks(p,site) {
   const context=p.context(), url=await openExample(p,site,'Blank');
-  await importMedia(p,'A');await saved(p);await videoPixel(p,0);await videoPixel(p,255,60);await draw(p,0);await saved(p);
+  await importMedia(p,'A');await saved(p);
+  const imported=await record(p);
+  await p.getByRole('button',{name:'Undo',exact:true}).click();await saved(p);
+  const undone=await record(p);
+  assert.deepEqual(undone.assets,[]);
+  assert.equal(undone.revision,imported.revision+1);
+  assert.ok(!(await keys(p)).includes(imported.assets[0].blobKey));
+  await p.getByRole('button',{name:'Redo',exact:true}).click();await saved(p);
+  const restored=await record(p);
+  assert.equal(restored.assets[0].id,imported.assets[0].id);
+  assert.equal(restored.revision,undone.revision+1);
+  await videoPixel(p,0);await videoPixel(p,255,60);await draw(p,0);await saved(p);
   const originalKeys=await keys(p);
   await p.evaluate(()=>{
     const add=IDBObjectStore.prototype.add,commit=Storage.prototype.setItem;
@@ -141,6 +156,6 @@ export async function storageChecks(p,site) {
   await picker.evaluate(()=>window.resumeSaves());
   await expect.poll(async()=>[await p.locator('[data-save]').getAttribute('data-save'),await racer.locator('[data-save]').getAttribute('data-save')].sort()).toEqual(['conflict','saved']);
   assert.ok(['Race A','Race B'].includes((await record(p)).name));
-  console.log('Both quota failures, in-memory playback, retry, collection and conflicting project copies passed');
+  console.log('Media undo and redo, both quota failures, in-memory playback, retry, collection and conflicting project copies passed');
   return url;
 }

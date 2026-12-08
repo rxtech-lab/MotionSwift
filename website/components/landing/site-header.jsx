@@ -1,38 +1,79 @@
 'use client';
-import {useState} from 'react';
+import {Suspense, useEffect, useRef, useState} from 'react';
 import {useMotionValueEvent, useScroll} from 'motion/react';
-import {ArrowUpRight} from 'lucide-react';
+import {Ellipsis} from 'lucide-react';
 import {GitHubIcon} from './github-icon';
-import {Button} from '@/components/ui/button';
+import {Button, buttonVariants} from '@/components/ui/button';
+import {LanguageSelector} from '@/components/language-selector';
+import {localizedPath} from '@/lib/i18n/routing.mjs';
 import {ThemeToggle} from './theme';
 import {cn} from '@/lib/utils';
 import {repositoryURL} from './data';
 
-const links = [['Benchmarks', '/benchmarks'], ['Install', '/#install'], ['Examples', '/#examples']];
+const links = [['benchmarks', '/benchmarks'], ['install', '/#install'], ['examples', '/#examples']];
 
 export function Logo({className}) {
   return <img src="/motionswift-mark.png" width="32" height="32" alt=""
     className={cn('size-8 shrink-0 object-contain', className)}/>;
 }
 
-export function SiteHeader({section}) {
+export function SiteMenu({locale, copy, currentPath, onNavigate, belowMobileNav}) {
+  const menuRef = useRef(null);
+  useEffect(() => {
+    function dismissOutside(event) {
+      const menu = menuRef.current;
+      if (menu?.open && !menu.contains(event.target)) menu.open = false;
+    }
+    document.addEventListener('pointerdown', dismissOutside);
+    return () => document.removeEventListener('pointerdown', dismissOutside);
+  }, []);
+
+  return <details ref={menuRef} className={cn('ms-site-menu relative shrink-0', belowMobileNav && 'max-md:static')}
+    onBlur={event => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+    }} onKeyDown={event => {
+      const menu = event.currentTarget;
+      if (event.key === 'Escape' && menu.open) {
+        event.preventDefault();
+        menu.open = false;
+        menu.querySelector('summary').focus();
+      }
+    }}>
+    <summary aria-label={copy.options} title={copy.options}
+      className={buttonVariants({variant: 'outline', size: 'icon', className: 'cursor-pointer list-none'})}>
+      <Ellipsis className="size-5" aria-hidden="true"/>
+    </summary>
+    <div className={cn('absolute end-0 top-full z-50 mt-2 grid w-60 max-w-[calc(100vw-1.5rem)] gap-0.5 rounded-lg border bg-popover p-1.5 text-popover-foreground shadow-xl',
+      belowMobileNav && 'max-md:end-3')}>
+      <ThemeToggle copy={copy}/>
+      <Suspense fallback={null}><LanguageSelector locale={locale} label={copy.language} currentPath={currentPath} onNavigate={onNavigate}/></Suspense>
+    </div>
+  </details>;
+}
+
+export function SiteHeader({section, locale, copy}) {
   const {scrollY} = useScroll();
   const [scrolled, setScrolled] = useState(false);
   useMotionValueEvent(scrollY, 'change', y => setScrolled(y > 12));
   return <header
     className={cn('sticky top-0 z-40 h-[var(--site-header-height)] border-b transition-colors duration-300',
       scrolled || section ? 'border-border bg-background/70 backdrop-blur-xl' : 'border-transparent')}>
-    <nav aria-label="Primary" className="mx-auto flex h-full max-w-6xl items-center justify-between px-5 max-md:flex-wrap max-md:gap-y-1 max-md:px-3 max-md:py-2">
-      <a href="/" aria-label="MotionSwift home" className="flex items-center gap-2.5 font-pixel text-[17px]"><Logo/><span className="max-sm:hidden">MotionSwift</span></a>
+    <nav aria-label={copy.primary} className="relative mx-auto flex h-full max-w-6xl items-center justify-between px-5 max-md:flex-wrap max-md:gap-y-1 max-md:px-3 max-md:py-1.5">
+      <a href={localizedPath(locale,'/')} aria-label={copy.home} className="flex items-center gap-2.5 font-pixel text-[17px]"><Logo/><span>MotionSwift</span></a>
       <div className="flex items-center max-md:order-last max-md:w-full max-md:justify-around max-md:border-t max-md:pt-1 md:ml-auto md:mr-3 md:gap-2">
         {links.map(([label, href]) => <Button key={label} asChild variant="ghost" size="sm" className="px-2 aria-[current=location]:bg-accent sm:px-3">
-          <a href={href} aria-current={section === 'reports' && label === 'Benchmarks' ? 'location' : undefined}>{label}</a>
+          <a href={localizedPath(locale,href)} aria-current={section === 'reports' && label === 'benchmarks' ? 'location' : undefined}>{copy[label]}</a>
         </Button>)}
       </div>
       <div className="flex items-center gap-1.5">
-        <ThemeToggle/>
-        <Button asChild variant="outline" size="sm"><a href={repositoryURL}><GitHubIcon/>GitHub<ArrowUpRight className="max-sm:hidden"/></a></Button>
-        <Button asChild size="sm"><a href="/examples" aria-current={section === 'studio' ? 'location' : undefined}>Open in Studio</a></Button>
+        <Button asChild className="px-3">
+          <a href={localizedPath(locale,'/examples')} aria-label={copy.studio} aria-current={section === 'studio' ? 'location' : undefined}>
+            <span className="hidden min-[384px]:inline">{copy.studio}</span>
+            <span className="min-[384px]:hidden">Studio</span>
+          </a>
+        </Button>
+        <Button asChild variant="ghost" size="icon"><a href={repositoryURL} aria-label="GitHub" title="GitHub"><GitHubIcon className="size-[18px]"/></a></Button>
+        <SiteMenu locale={locale} copy={copy} belowMobileNav/>
       </div>
     </nav>
   </header>;

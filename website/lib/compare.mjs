@@ -73,3 +73,13 @@ export function comparisonURL(baseline, candidate) {
   if (candidate) query.set('candidate', candidate);
   return '/compare?' + query;
 }
+// Two runs keep the original baseline/candidate link so shared comparisons stay valid; more runs repeat `run`.
+export function compareURL(ids, suite) {
+  const query = new URLSearchParams();
+  if (ids.length === 2) {
+    query.set('baseline', ids[0]);
+    query.set('candidate', ids[1]);
+  } else for (const id of ids) query.append('run', id);
+  if (suite) query.set('suite', suite);
+  return '/compare?' + query;
+}

@@ -1,52 +1,72 @@
 'use client';
 import {Check, ChevronRight, LoaderCircle, Wrench} from 'lucide-react';
 import AssistantMarkdown from './markdown';
+import {formatMessage} from '@/lib/i18n/messages.mjs';
+import {useLocale} from '@/components/locale';
 
-const titles = {
-  create_scene:'Create scene', set_scene:'Update scene', create_text:'Create text layer',
-  set_text:'Edit text', set_position:'Move layer', set_timing:'Change timing',
-  set_entrance:'Animate entrance', rename_layer:'Rename layer', reorder_layer:'Reorder layer', remove_layer:'Remove layer',
-};
-
-function describe(op) {
+function describe(op, studio) {
+  const frames = count => formatMessage(count===1 ? studio.framesOne : studio.framesMany,{count});
   switch (op.op) {
-  case 'create_text': return '“' + op.text + '” · frame ' + op.from + ' · ' + op.duration + ' frames';
+  case 'create_text': return '“' + op.text + '” · ' + formatMessage(studio.frameNumber,{number:op.from}) + ' · ' + frames(op.duration);
   case 'set_text': return '“' + op.text + '”';
-  case 'set_timing': return 'From frame ' + op.from + ' for ' + op.duration + ' frames';
+  case 'set_timing': return formatMessage(studio.flowcy.fromFor,op);
   case 'set_position': return [op.x !== undefined && 'X ' + op.x, op.y !== undefined && 'Y ' + op.y].filter(Boolean).join(' · ');
   case 'create_scene':
-  case 'set_scene': return [op.name, op.duration && op.duration + ' frames', op.background].filter(Boolean).join(' · ');
-  case 'set_entrance': return op.entrance;
+  case 'set_scene': return [op.name, op.duration && frames(op.duration), op.background].filter(Boolean).join(' · ');
+  case 'set_entrance': return studio[op.entrance] ?? op.entrance;
   case 'rename_layer': return '“' + op.name + '”';
   case 'reorder_layer': return op.layerId + ' ' + op.placement + ' ' + op.targetLayerId;
   case 'remove_layer': return op.layerId;
-  default: return 'Reviewing scene change';
+  default: return studio.flowcy.reviewing;
   }
 }
 
-export function ChangeRows({operations, pending=false}) {
-  if (!operations.length) return null;
-  return <section className="ms-change-list" aria-label={pending ? 'Pending scene operations' : 'Completed scene operations'}>
-    <p className="ms-change-label">{pending ? 'Proposed scene change' : 'Applied scene change'}</p>
-    {operations.map((op,index) => <details className="ms-tool-row" key={index}>
+export function ToolRows({calls, pending=false, animate=false}) {
+  const {copy:studio} = useLocale();
+  const copy = studio.flowcy;
+  if (!calls.length) return null;
+  const rows=calls.map((call,index)=>{
+    const {files,operations}=call.input ?? call.arguments ?? {};
+    const title=Array.isArray(files)?copy.editSources:copy.sceneChange;
+    return <details className="ms-tool-row" key={call.toolCallId ?? call.id} data-enter={animate}
+      style={{'--tool-order':Math.min(index,5)}}>
       <summary><ChevronRight className="ms-disclosure" aria-hidden="true"/><Wrench className="ms-tool-icon" aria-hidden="true"/>
-        <span>{titles[op.op] || 'Scene change'}</span>
-        {pending ? <LoaderCircle className="ms-tool-progress" aria-label="Pending"/> : <Check className="ms-tool-check" aria-label="Completed"/>}
+        <span>{title}</span>
+        {pending ? <LoaderCircle className="ms-tool-progress" aria-label={copy.pending}/> : <Check className="ms-tool-check" aria-label={copy.completed}/>}
       </summary>
-      <p>{describe(op)}</p>
-    </details>)}
+      <ul>
+        {Array.isArray(files) && files.filter(file=>typeof file?.path==='string').map(({path,source},i)=><li key={i}>
+          <code>{path}</code>{source===null && <span> · {copy.removedFile}</span>}</li>)}
+        {Array.isArray(operations) && operations.filter(op=>typeof op?.op==='string').map((op,i)=><li key={i}>
+          <span>{copy[op.op] || copy.sceneChange}</span> · {describe(op,studio)}</li>)}
+      </ul>
+    </details>;
+  });
+  return <section className="ms-change-list" aria-label={pending ? copy.pendingOperations : copy.completedOperations}>
+    <p className="ms-change-label">{pending ? copy.compilingChanges : copy.compiledChanges}</p>
+    {calls.length===1 ? rows : <details className="ms-tool-group" open={pending || undefined} data-enter={animate}>
+      <summary><ChevronRight className="ms-disclosure" aria-hidden="true"/>{formatMessage(copy.toolCalls,{count:calls.length})}</summary>
+      <div>{rows}</div>
+    </details>}
   </section>;
 }
 
-export function Turn({turn}) {
+export function Turn({turn,animate}) {
+  const {locale,copy:{flowcy}} = useLocale();
   const user=turn.messages.find(m=>m.role==='user');
   const parts=turn.messages.find(m=>m.role==='assistant')?.content || [];
+  const calls=parts.filter(part=>part.type==='tool-call' && (!turn.appliedIds || turn.appliedIds.includes(part.toolCallId)));
+  const replies=parts.filter(part=>part.type==='text' && part.text.trim());
+  const usage=turn.usage;
   return <article className="ms-turn">
-    <p className="ms-user-prompt" aria-label="You">{user?.content}</p>
-    {parts.map((part,index) => {
-      if(part.type==='text') return <AssistantMarkdown key={index} text={part.text}/>;
-      if(part.type!=='tool-call' || (turn.appliedIds && !turn.appliedIds.includes(part.toolCallId))) return null;
-      return <ChangeRows key={index} operations={part.input?.operations || []}/>;
-    })}
+    <p className="ms-user-prompt" aria-label={flowcy.you}>{user?.content}</p>
+    <ToolRows calls={calls} animate={animate}/>
+    {replies.map((part,index) => <AssistantMarkdown key={index} text={part.text}/>)}
+    {!!calls.length && !replies.length && <p className="ms-answer">{flowcy.sceneApplied}</p>}
+    {usage && <p className="ms-turn-usage">{formatMessage(flowcy.turnUsage,{
+      total:usage.totalTokens.toLocaleString(locale),
+      input:usage.inputTokens.toLocaleString(locale),
+      output:usage.outputTokens.toLocaleString(locale),
+    })}</p>}
   </article>;
 }

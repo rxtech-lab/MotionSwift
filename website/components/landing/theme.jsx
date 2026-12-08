@@ -2,7 +2,6 @@
 import {useSyncExternalStore} from 'react';
 import {Moon, Sun} from 'lucide-react';
 import {Button} from '@/components/ui/button';
-import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip';
 
 const key = 'motionswift-theme';
 const root = () => document.documentElement;
@@ -26,12 +25,11 @@ export function setTheme(theme) {
   try { localStorage.setItem(key, theme); } catch {}
 }
 
-export function ThemeToggle() {
+export function ThemeToggle({copy}) {
   const theme = useTheme();
   const next = theme === 'dark' ? 'light' : 'dark';
-  return <Tooltip><TooltipTrigger asChild>
-    <Button variant="ghost" size="icon-sm" onClick={() => setTheme(next)} aria-label={`Switch to ${next} mode`}>
-      {theme === 'dark' ? <Sun/> : <Moon/>}
-    </Button>
-  </TooltipTrigger><TooltipContent>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</TooltipContent></Tooltip>;
+  return <Button type="button" variant="ghost" size="sm" className="justify-start" onClick={() => setTheme(next)}>
+    {theme === 'dark' ? <Sun aria-hidden="true"/> : <Moon aria-hidden="true"/>}
+    {next === 'light' ? copy.switchLight : copy.switchDark}
+  </Button>;
 }

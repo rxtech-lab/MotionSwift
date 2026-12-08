@@ -1,42 +1,78 @@
 import {runOptions} from '../../../lib/store.mjs';
 import {siteOrigin} from '../../../lib/db.mjs';
-import {readRun,comparisonMeta} from '../../../lib/pages';
-import {branch,compareRuns,comparisonURL,date,highlight,headlineText} from '../../../lib/compare.mjs';
-import {suites} from '../../../lib/schema.mjs';
-import {Crumb,Badge,Totals,TimingColumns,TimingRows} from '../components';
-import {SplitView,CopyLink} from './controls';
+import {readRun,readPullBranches,previewMeta,timingURL} from '../../../lib/pages';
+import {branch,compareURL,comparisonURL,highlight,headlineText} from '../../../lib/compare.mjs';
+import {compareMany,maxCompareRuns,runLabel} from '../../../lib/engines.mjs';
+import {reportView} from '@/lib/i18n/reports.mjs';
+import {routeLocale} from '@/lib/i18n/route-locale';
+import {localizedMetadata} from '@/lib/i18n/seo.mjs';
+import {Crumb,Badge,SuiteTabs,pickSuite} from '../components';
+import {ComparisonExplorer} from '../charts';
+import {CopyLink,RunPicker} from './controls';
 
-async function selected(searchParams) {
-  const {baseline,candidate} = await searchParams;
-  return Promise.all([baseline && readRun(baseline),candidate && readRun(candidate)]);
+export const instant = false;
+
+const validID = id => typeof id === 'string' && /^[1-9]\d*-[1-9]\d*$/.test(id);
+// `run` may repeat; the older baseline/candidate pair still opens as a two-run comparison.
+async function selected(q) {
+  const listed = [q.run ?? []].flat();
+  const ids = [...new Set(listed.length ? listed : [q.baseline,q.candidate])].filter(validID).slice(0,maxCompareRuns);
+  return {runs: await Promise.all(ids.map(id => readRun(id))), suite: typeof q.suite === 'string' ? q.suite : null};
 }
-export async function generateMetadata({searchParams}) {
-  const [left,right] = await selected(searchParams);
-  return left && right ? comparisonMeta(left,right,headlineText(highlight(left,right))) : {title:'Compare runs'};
+export async function generateMetadata({params, searchParams}) {
+  const locale = await routeLocale(params);
+  const view = reportView(locale);
+  const {runs:[left,right]} = await selected(await searchParams);
+  const robots = {index:false,follow:true};
+  if (!left || !right) return {title:view.copy.compareRuns,robots};
+  const path = comparisonURL(left.id,right.id);
+  const title = view.t('comparisonTitle',{left:branch(left),right:branch(right)});
+  const preview = previewMeta(title,view.text(headlineText(highlight(left,right))),
+    view.href(path),path.replace('/compare?', '/compare/preview.png?'));
+  return localizedMetadata(locale,path,{...preview,robots});
 }
-function Picker({label,name,run,options}) {
-  return <label>{label}<select name={name} defaultValue={run?.id ?? ''} required><option value="">Choose a run</option>
-    {options.map(r => <option key={r.id} value={r.id}>{branch(r)} · #{r.runNumber}.{r.attempt} · {r.testedSha.slice(0,7)} · {r.title}</option>)}</select></label>;
+function RunStrip({runs, view}) {
+  const {copy,date,href,t} = view;
+  const ids = runs.map(r => r.id);
+  return <ol className="run-strip">{runs.map((run,i) => {
+    const rest = ids.filter(id => id !== run.id);
+    return <li key={run.id}><div className="line"><p className="eyebrow"><i style={{background:`var(--series-${i})`}}/>{runLabel(run)}</p>
+      <Badge value={run.workflowOutcome} view={view}/></div>
+      <h3><a href={href('/runs/' + run.id)}>{run.title}</a></h3>
+      <p className="muted"><code>{run.testedSha.slice(0,7)}</code> · {date(run.measuredAt)}</p>
+      <div className="run-actions">{i === 0 ? <em>{copy.referenceRun}</em> : <a href={href(compareURL([run.id,...rest]))}>{copy.makeReference}</a>}
+        <a href={href(compareURL(rest))} aria-label={t('removeRun',{run:runLabel(run)})}>{copy.remove}</a></div></li>;
+  })}</ol>;
 }
-function Pane({run,label}) {
-  return <section className="pane"><p className="eyebrow">{label} · {branch(run)}</p><h2><a href={'/runs/' + run.id}>{run.title}</a></h2>
-    <p><code>{run.testedSha.slice(0,7)}</code> · {date(run.measuredAt)}</p><Badge value={run.workflowOutcome}/></section>;
-}
-export default async function Compare({searchParams}) {
-  const [left,right] = await selected(searchParams);
-  const options = await runOptions();
-  const groups = left && right && compareRuns(left,right);
-  const url = siteOrigin() + comparisonURL(left?.id,right?.id);
-  return <><Crumb>Compare</Crumb><div className="line heading"><h1>Compare runs</h1>{groups && <div className="actions">
-    <a className="button" href={comparisonURL(right.id,left.id)}>Swap runs ⇄</a><CopyLink url={url}/></div>}</div>
-    <form className="pickers" action="/compare"><Picker label="Baseline run" name="baseline" run={left} options={options}/>
-      <Picker label="Candidate run" name="candidate" run={right} options={options}/><button className="prominent">Compare</button></form>
-    {groups ? <><p className="subtitle">{groups.reduce((sum,g) => sum + g.matched,0)} of {groups.reduce((sum,g) => sum + g.rows.length,0)} workloads matched</p>
-      <SplitView><div className="panes"><Pane run={left} label="Baseline"/><Pane run={right} label="Candidate"/></div>
-      <table className="timings paired" aria-label="Compared workloads"><TimingColumns/>{groups.map(g => <tbody key={g.id}>
-        <tr><th className="group-heading" scope="rowgroup" colSpan="4"><h2>{suites[g.id]}</h2>
-          <div className="panes profiles">{[g.leftSuite,g.rightSuite].map((s,i) => <div key={i}><b>{i ? 'Candidate' : 'Baseline'} · {s.outcome}</b><p>{s.machine}</p><p>{s.settings}</p>{s.reason && <p>{s.reason}</p>}</div>)}</div>
-          <Totals group={g}/></th></tr>
-        <TimingRows group={g} run={right} baseline={left}/></tbody>)}</table></SplitView></> :
-      <p className="empty">{options.length ? 'Choose both runs to compare their measurements.' : 'No benchmark attempts have been published.'}</p>}</>;
+export default async function Compare({params, searchParams}) {
+  const view = reportView(await routeLocale(params));
+  const {copy,href,t,status,text} = view;
+  const query = await searchParams;
+  const [{runs,suite},options] = await Promise.all([selected(query),runOptions()]);
+  const branches = await readPullBranches(options.map(r => r.prNumber));
+  const ids = runs.map(r => r.id);
+  const choices = options.map(r => ({id:r.id,label:runLabel(r),title:r.title,sha:r.testedSha.slice(0,7),runNumber:r.runNumber,
+    prNumber:r.prNumber, headBranch:r.prNumber === null ? 'main' : (branches.get(r.prNumber) ?? null)}));
+  const picker = <RunPicker options={choices} selected={ids} max={maxCompareRuns} suite={suite} inline={runs.length < 2}/>;
+  if (runs.length < 2) return <><Crumb view={view}>{copy.compare}</Crumb><h1>{copy.compareRuns}</h1>
+    {options.length ? <><p className="subtitle">{t('pickRuns',{max:maxCompareRuns})}</p>
+      {runs.length === 1 && <RunStrip runs={runs} view={view}/>}{picker}</> :
+      <p className="empty">{copy.noReports}</p>}</>;
+  const groups = compareMany(runs);
+  const active = groups.find(g => g.id === pickSuite(groups,suite));
+  const reference = runs[0], target = runs[1];
+  const data = {...active, rows:active.rows.map(r => ({...r, href:href(timingURL(target.id,active.id,r.key,reference.id))}))};
+  return <><Crumb view={view}>{copy.compare}</Crumb><div className="line heading"><h1>{copy.compareRuns}</h1><div className="actions">
+    {picker}<CopyLink url={siteOrigin() + href(compareURL(ids))}/></div></div>
+    <p className="subtitle">{t('comparisonSummary',{count:runs.length,reference:runLabel(reference)})}</p>
+    <RunStrip runs={runs} view={view}/>
+    <SuiteTabs items={groups.map(g => ({id:g.id,count:new Set(g.rows.map(r => r.group)).size}))} active={active.id}
+      href={id => href(compareURL(ids,id))} copy={copy}/>
+    <section className="suite">
+      <details className="profiles"><summary>{copy.machines}</summary><ul>{active.profiles.map((p,i) => <li key={ids[i]}>
+        <b><i style={{background:`var(--series-${i})`}}/>{runLabel(runs[i])} · {status(p?.outcome ?? 'missing')}</b>
+        {p?.machine && <p>{p.machine}</p>}{p?.settings && <p>{p.settings}</p>}{p?.reason && <p>{text(p.reason)}</p>}</li>)}</ul></details>
+      {active.rows.length ? <ComparisonExplorer key={active.id + ids.join()} suite={data} runs={runs.map(r => ({id:r.id,label:runLabel(r)}))}/> :
+        <p className="empty">{copy.noneInSuite}</p>}
+    </section></>;
 }

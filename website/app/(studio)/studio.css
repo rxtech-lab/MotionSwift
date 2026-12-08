@@ -31,12 +31,29 @@
 .ms-chat{align-self:start;position:sticky;top:65px;display:flex;flex-direction:column;height:calc(100svh - 65px);min-height:420px;min-width:0;padding:0;color:var(--foreground);background:var(--card);border-color:var(--border)}
 .ms-chat-head{height:55px;flex:none;gap:10px;padding:0 18px;border-color:var(--border);color:var(--brand-text)}
 .ms-chat-head h2{color:var(--foreground);font-size:16px;letter-spacing:-.02em}
-.ms-conversation{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:18px 17px}
+.ms-chat-actions{margin-left:auto;display:flex;align-items:center;gap:5px}
+.ms-chat-head .ms-new-chat{width:28px;height:28px;min-height:28px;padding:0;border-color:var(--border);background:transparent;color:var(--muted-foreground)}
+.ms-chat-head .ms-new-chat:hover:enabled{background:var(--secondary);color:var(--foreground)}
+.ms-previous-chats{display:grid;gap:6px;max-height:min(40svh,280px);overflow:auto;list-style:none;margin:14px 0 0;padding:0}
+.ms-previous-chats li{min-width:0}
+.ms-previous-chats button{width:100%;justify-content:flex-start}
+.ms-previous-chats span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ms-conversation{position:relative;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-anchor:none;overscroll-behavior:contain;scrollbar-width:thin;padding:18px 17px}
 .ms-chat-empty{margin:4px 0 15px}.ms-chat-empty h3{font-size:16px;color:var(--foreground)}
 .ms-chat-empty p{margin-top:6px;color:var(--muted-foreground);font-size:13px}
 .ms-turn{display:flex;flex-direction:column;align-items:stretch;gap:12px;margin-bottom:25px;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.ms-turn:last-child{min-height:100%;margin-bottom:0}
 .ms-user-prompt{align-self:flex-end;max-width:90%;padding:10px 13px;border-radius:13px 13px 4px 13px;background:var(--secondary);color:var(--foreground);white-space:pre-wrap}
 .ms-answer{color:var(--foreground)}.ms-thinking{color:var(--muted-foreground)}
+.ms-thinking{align-self:flex-start;background-size:260% 100%}
+@media(prefers-reduced-motion:no-preference){
+  .ms-thinking{background-image:linear-gradient(100deg,var(--muted-foreground) 35%,var(--foreground) 50%,var(--muted-foreground) 65%);background-clip:text;color:transparent;animation:ms-thinking-shimmer 1.9s ease-in-out infinite}
+  .ms-tool-row[data-enter=true],.ms-tool-group[data-enter=true]{animation:ms-tool-enter .24s ease-out both;animation-delay:calc(var(--tool-order,0) * 32ms)}
+  .ms-tool-progress{animation:ms-spin 1s linear infinite}
+}
+@keyframes ms-thinking-shimmer{from{background-position:120% 0}to{background-position:-20% 0}}
+@keyframes ms-tool-enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+.ms-turn-usage{font-size:11px;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
 .ms-md{display:grid;gap:10px;min-width:0}
 .ms-md :is(h1,h2,h3,h4,h5,h6){margin:6px 0 -2px;font-family:inherit;font-size:14px;font-weight:650;line-height:1.35;letter-spacing:-.01em}
 .ms-md :is(h1,h2){font-size:15.5px}
@@ -59,7 +76,15 @@
 .ms-tool-row summary::-webkit-details-marker{display:none}.ms-tool-row summary:hover{background:var(--accent);border-radius:8px}
 .ms-tool-row svg{width:14px;height:14px;flex:none}.ms-disclosure{color:var(--muted-foreground)}.ms-tool-row[open] .ms-disclosure{transform:rotate(90deg)}
 .ms-tool-icon,.ms-tool-progress{color:var(--brand-text)}.ms-tool-check,.ms-tool-progress{margin-left:auto}.ms-tool-row .ms-tool-check{width:13px;height:13px;border-radius:100%;padding:2px;background:var(--primary);color:var(--primary-foreground);stroke-width:3}
-.ms-tool-row p{padding:1px 12px 10px 31px;font-size:12px;color:var(--muted-foreground);white-space:pre-wrap}
+.ms-tool-row ul{margin:0;padding:1px 12px 9px 31px;list-style:none;color:var(--muted-foreground);font-size:12px;overflow-wrap:anywhere}
+.ms-tool-row li+li{margin-top:4px}
+.ms-tool-group{border:1px solid var(--border);border-radius:9px}
+.ms-tool-group>summary{list-style:none;display:flex;align-items:center;gap:7px;min-height:32px;padding:5px 9px;cursor:pointer;font-size:12px;color:var(--muted-foreground)}
+.ms-tool-group>summary::-webkit-details-marker{display:none}.ms-tool-group>summary svg{width:14px;height:14px}
+.ms-tool-group[open]>summary .ms-disclosure{transform:rotate(90deg)}.ms-tool-group>div{display:grid;gap:6px;padding:0 6px 6px}
+.ms-source-content{display:grid;gap:10px}
+.ms-source-code{margin:0;max-height:min(55svh,480px);overflow:auto;border:1px solid var(--border);padding:10px;border-radius:6px;background:var(--background);font:12px/1.55 var(--font-mono,monospace)}
+.ms-dialog:has(.ms-source-content){width:min(720px,calc(100% - 32px))}
 .ms-chat-footer{flex:none;padding:9px 12px 12px;display:grid;gap:9px;background:var(--card)}
 .ms-chat .ms-account-action,.ms-chat .ms-entitlement button{justify-self:start;min-height:30px;margin:0;background:var(--secondary);border:1px solid var(--input);color:var(--foreground);font-size:12px;text-decoration:none}
 .ms-chat .ms-account-action:hover,.ms-chat .ms-entitlement button:hover{background:var(--accent)}.ms-entitlement{padding:2px 3px;display:grid;justify-items:start;gap:6px}.ms-entitlement p{color:var(--muted-foreground);font-size:12px}
@@ -75,7 +100,7 @@
 .ms-chat button.ms-send:hover:enabled{background:var(--primary)}.ms-chat button.ms-send:disabled{opacity:1;background:var(--secondary);color:var(--muted-foreground)}
 @media(max-width:740px){.ms-chat{position:static;flex:1 1 min(100%,320px);height:min(660px,86svh);min-height:360px}.ms-chat-footer{padding:9px 10px}.ms-chat-head{padding:0 14px}}
 
-.ms-chat-head .ms-usage-trigger{margin-left:auto;min-height:28px;height:28px;gap:7px;padding:0 10px 0 8px;background:color-mix(in srgb,var(--foreground) 4%,transparent);border:1px solid var(--border);border-radius:999px;color:var(--muted-foreground);font-size:11.5px;font-weight:550;font-variant-numeric:tabular-nums}
+.ms-chat-head .ms-usage-trigger{min-height:28px;height:28px;gap:7px;padding:0 10px 0 8px;background:color-mix(in srgb,var(--foreground) 4%,transparent);border:1px solid var(--border);border-radius:999px;color:var(--muted-foreground);font-size:11.5px;font-weight:550;font-variant-numeric:tabular-nums}
 .ms-chat-head .ms-usage-trigger:hover,.ms-chat-head .ms-usage-trigger[data-state=open]{background:var(--secondary);color:var(--foreground);border-color:color-mix(in srgb,var(--foreground) 18%,var(--border))}
 .ms-usage-window-tag{font-size:10px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--muted-foreground)}
 .ms-usage-value{min-width:3ch;text-align:right;color:var(--foreground)}
@@ -200,10 +225,27 @@ html:has(.ms-studio-app),body:has(.ms-studio-app){height:100%;overflow:hidden;ov
 .ms-scrub::-moz-range-thumb{background:var(--brand);width:11px;height:14px;border:0;border-radius:2px 2px 6px 6px}.ms-scrub::-moz-range-track{background:transparent}
 .ms-playline{position:absolute;top:0;bottom:0;border-left:1px solid var(--brand);pointer-events:none;z-index:3}
 .ms-ruler .ms-playline{top:14px}
-.ms-lane{position:relative;height:24px;border-radius:4px;background:color-mix(in srgb,var(--foreground) 4%,transparent)}
-.ms-studio-app .ms-lane button{position:absolute;top:0;min-height:24px;height:24px;padding:0 8px;overflow:hidden;justify-content:flex-start;white-space:nowrap;font-size:11px;font-weight:500;color:var(--foreground);
-  background:color-mix(in srgb,var(--series-a) 22%,var(--card));border:1px solid color-mix(in srgb,var(--series-a) 45%,transparent);border-radius:4px}
-.ms-studio-app .ms-lane button[data-selected=true]{background:color-mix(in srgb,var(--brand) 26%,var(--card));border-color:var(--brand)}
+.ms-lane{--trim-handle-width:14px;position:relative;height:24px;border-radius:4px;background:color-mix(in srgb,var(--foreground) 4%,transparent)}
+.ms-clip{position:absolute;inset-block:0;left:var(--clip-start);width:var(--clip-length)}
+.ms-studio-app .ms-clip-select{position:absolute;inset:0;width:100%;min-width:0;min-height:24px;padding:0;overflow:hidden;justify-content:flex-start;font-size:11px;font-weight:500;color:var(--foreground);
+  background:color-mix(in srgb,var(--series-a) 22%,var(--card));border:0;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--series-a) 45%,transparent);border-radius:4px}
+.ms-clip-select span{margin-inline:calc(var(--trim-handle-width) + 3px)}
+.ms-studio-app .ms-clip-select[data-selected=true]{background:color-mix(in srgb,var(--brand) 26%,var(--card));box-shadow:inset 0 0 0 1px var(--brand)}
+/* Give both handles room on short clips while keeping the bar at its exact frame width. */
+.ms-clip-handles{
+  --handles-width:min(100%, max(var(--clip-length), calc(2 * var(--trim-handle-width))));
+  position:absolute;inset-block:0;
+  left:clamp(0px, calc(var(--clip-start) - (var(--handles-width) - var(--clip-length)) / 2), calc(100% - var(--handles-width)));
+  width:var(--handles-width);pointer-events:none;
+}
+.ms-clip-trim{position:absolute;inset-block:0;width:min(var(--trim-handle-width),50%);cursor:ew-resize;touch-action:none;user-select:none;pointer-events:auto}
+.ms-clip-trim[data-edge=start]{left:0;border-radius:4px 0 0 4px}
+.ms-clip-trim[data-edge=end]{right:0;border-radius:0 4px 4px 0}
+.ms-clip-trim::after{content:"";position:absolute;inset-block:7px;left:50%;width:4px;transform:translateX(-50%);border-inline:1px solid currentColor;opacity:.5;pointer-events:none}
+.ms-lane:hover .ms-clip-trim,.ms-clip-trim:focus-visible,.ms-clip-trim[data-trimming=true]{background:var(--selection)}
+.ms-clip-trim:focus-visible{outline-offset:-2px}
+.ms-clip-trim-value{position:absolute;z-index:1;top:50%;right:100%;transform:translateY(-50%);padding:2px 5px;border-radius:4px;background:var(--popover);color:var(--popover-foreground);font:11px var(--font-mono);white-space:nowrap;pointer-events:none}
+@media(pointer:coarse){.ms-lane{--trim-handle-width:24px}}
 .ms-layer-menu{z-index:60;min-width:152px;padding:4px;border:1px solid var(--border);border-radius:8px;background:var(--popover);color:var(--popover-foreground);box-shadow:0 8px 24px #0005;font-size:13px}
 .ms-layer-menu [role=menuitem]{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:4px;cursor:pointer;outline:none;user-select:none}
 .ms-layer-menu [data-highlighted]{background:var(--accent);color:var(--accent-foreground)}
@@ -250,6 +292,21 @@ html:has(.ms-studio-app),body:has(.ms-studio-app){height:100%;overflow:hidden;ov
 .ms-showcase-frame{color:#000}
 .ms-showcase-source{position:absolute;inset:0;isolation:isolate;pointer-events:none}
 .ms-showcase-source .ms-preview-text{pointer-events:auto}
+.ms-camera-orbit-area{position:absolute;inset:0;cursor:grab;touch-action:none;user-select:none}
+.ms-camera-orbit-area:active{cursor:grabbing}
+.ms-camera-controls{position:absolute;inset-block-start:8px;inset-inline-start:8px;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:4px;
+  max-width:calc(100% - 16px);padding:3px;background:var(--card);border:1px solid var(--border);border-radius:8px;box-shadow:0 2px 8px #0005}
+.ms-studio .ms-camera-controls button{min-height:32px;padding:4px 7px;background:transparent;border-color:transparent;font-size:12px}
+.ms-studio .ms-camera-controls button:is(:hover,[aria-pressed=true]){background:var(--accent);border-color:var(--border)}
+.ms-camera-controls output{display:flex;gap:7px;padding-inline:3px;color:var(--muted-foreground);font:11px var(--font-mono,monospace);font-variant-numeric:tabular-nums}
+.ms-camera-minimap{position:absolute;inset-inline-end:8px;inset-block-end:8px;z-index:2;display:block;width:min(174px,35%);height:auto;
+  background:rgb(8 14 28 / 88%);color:var(--brand);border:1px solid rgb(255 255 255 / 14%);border-radius:8px;box-shadow:0 2px 8px #0005;pointer-events:none}
+.ms-camera-frame,.ms-camera-vector legend{font-size:13px;color:var(--muted-foreground)}
+.ms-camera-vector{min-width:0;margin:0;padding:0;border:0}
+.ms-camera-vector legend{margin-bottom:5px;font-weight:550}
+.ms-camera-vector>div,.ms-camera-lens{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.ms-camera-lens{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ms-camera-keyframe{position:absolute;bottom:3px;width:5px;height:5px;border-radius:1px;background:var(--brand);transform:translateX(-50%) rotate(45deg);pointer-events:none}
 .ms-canvas-text{pointer-events:none;font-family:"MotionSwift Studio Title",monospace}
 .ms-canvas-text :is(.ms-preview-text,.ms-canvas-video-hit){position:absolute;pointer-events:auto}
 .ms-canvas-text .ms-preview-text{color:transparent;white-space:pre}

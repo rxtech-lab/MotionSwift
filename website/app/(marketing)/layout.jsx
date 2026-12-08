@@ -1,5 +1,4 @@
-import {SiteHeader} from '@/components/landing/site-header';
+import SiteDocument, {metadata} from '@/components/site-document';
 
-export default function MarketingLayout({children}) {
-  return <><SiteHeader/>{children}</>;
-}
+export {metadata};
+export default SiteDocument;

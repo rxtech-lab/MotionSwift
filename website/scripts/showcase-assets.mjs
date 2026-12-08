@@ -1,14 +1,37 @@
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
 import {browserRuntime} from '../../scripts/browser-runtime.mjs';
-import {loadPortable} from '../../tests/tools/portable.mjs';
+import {loadPortable,vendorInfo} from '../../tests/tools/portable.mjs';
 
 const source = new URL('../../Examples/MotionShowcase/OpenSource/', import.meta.url);
+const three = new URL('../../tests/three/src/', import.meta.url);
 const output = new URL('../public/examples/', import.meta.url);
-const files = {};
-for (const name of await fs.readdir(source, {recursive:true})) {
-  if (/\.tsx?$/.test(name)) files[name] = await fs.readFile(new URL(name, source), 'utf8');
+
+async function readSources(directory, prefix = '') {
+  const names = (await fs.readdir(directory, {recursive:true})).filter(name => /\.tsx?$/.test(name));
+  return Object.fromEntries(await Promise.all(names.map(async name =>
+    [prefix + name, await fs.readFile(new URL(name, directory), 'utf8')])));
 }
+
+const files = {...await readSources(source), ...await readSources(three, 'three/')};
+// Wrap the fixture camera in the browser bundle so Studio can edit its keys using the original rig.
+files['three/scenes/fixture-camera.tsx'] = files['three/scenes/camera.tsx'];
+files['three/scenes/camera.tsx'] = `
+  import {createElement} from 'react';
+  import {CameraRig as FixtureCamera, track} from './fixture-camera';
+  export {track};
+  export type {CameraKey, Vec3} from './fixture-camera';
+  export function CameraRig({frame, keys}) {
+    return createElement(FixtureCamera, {frame, keys: sampleShowcaseCamera(frame, keys, track)});
+  }
+`;
+// Keep the existing source paths for saved project bindings and register the original 3D fixtures.
+files['index.tsx'] = `
+  import {registerRoot} from 'remotion';
+  import {OpenSourceRoot} from './Root';
+  import {Root as ThreeRoot} from './three/Root';
+  registerRoot(() => <><OpenSourceRoot/><ThreeRoot/></>);
+`;
 const sampler = await fs.readFile(new URL('showcase-frame.js', import.meta.url), 'utf8');
 const portable = loadPortable();
 const runtime = browserRuntime(portable, files, sampler);
@@ -22,9 +45,33 @@ const examples = catalog.compositions.map(({id, title, repositoryId, width, heig
   author:catalog.repositories.find(repository => repository.id === repositoryId).slug,
   poster:'/media/OpenSource-' + id + '-motionswift.png',
 }));
+const crystalOrbit = JSON.parse(worker.__ms_catalog()).find(item => item.id === 'CrystalOrbit');
+if (!crystalOrbit) throw Error('The Crystal Orbit composition is missing from the 3D fixtures');
+examples.push({...crystalOrbit, title:'Crystal Orbit', author:'MotionSwift', previewFrame:45,
+  poster:'/media/ThreeCrystalOrbit.png'});
 await fs.writeFile(new URL('catalog.json', output), JSON.stringify(examples));
 const styles = {};
 const timelines = new Map();
+const vendor = vendorInfo().specifiers;
+
+async function writeSourceTemplate(item) {
+  const prefix = item.id === crystalOrbit.id ? 'three/' : '';
+  const root = files[prefix+'Root.tsx'];
+  const registration = root.match(/<Composition\b[\s\S]*?\/>/g)?.find(tag => tag.includes(`id="${item.id}"`));
+  if (!registration) throw Error('Missing source composition ' + item.id);
+  const identifiers = new Set(registration.match(/\b\w+\b/g));
+  const imports = root.match(/^import\s+[^;]+;/gm).filter(line =>
+    line.split(/\s+from\s+/)[0].match(/\b\w+\b/g).some(name => identifiers.has(name)) && !line.includes('"remotion"') && !line.includes("'remotion'"));
+  const entry = prefix+'index.tsx';
+  const inputs = {...files,
+    'three/scenes/camera.tsx':files['three/scenes/fixture-camera.tsx'],
+    [entry]:["import React from 'react';", "import {Composition, registerRoot} from 'remotion';", ...imports,
+      `registerRoot(() => (${registration}));`].join('\n'),
+  };
+  const {modules} = JSON.parse(portable.compile(JSON.stringify({files:inputs,entry,vendor})));
+  const sources = Object.fromEntries(Object.keys(modules).filter(name => Object.hasOwn(inputs,name)).map(name => [name,inputs[name]]));
+  await fs.writeFile(new URL(item.id+'-source.json',output),JSON.stringify({entry,composition:item.id,files:sources}));
+}
 
 function indexStyles(stamp, resolved) {
   if (!stamp || Object.hasOwn(styles, stamp)) return;
@@ -56,7 +103,8 @@ function indexStyles(stamp, resolved) {
 }
 
 for (const item of examples) {
-  const tree = worker.showcaseFrame(item.id, item.previewFrame);
+  await writeSourceTemplate(item);
+  const {tree} = worker.showcaseFrame(item.id, item.previewFrame);
   const layers = [];
   function visit(node, parent) {
     const isText = node.type === '#text' && node.text.trim();

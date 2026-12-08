@@ -8,7 +8,7 @@ import {change,compareRuns} from '../lib/compare.mjs';
 import {readJSON} from '../lib/http.mjs';
 import {canonical,validateSource} from '../lib/schema.mjs';
 import {captureSuites,checkpoint} from '../../tests/perf/report-capture.mjs';
-import {fixture,mainFixture,pullInfo,localDatabase,repo,sha} from './fixtures.mjs';
+import {fixture,mainFixture,pullInfo,localDatabase,repo,row,sha} from './fixtures.mjs';
 
 test('all attempt links survive reversed uploads, older reruns, replays and conflicts',async t => {
   const db = await localDatabase(t), write = r => storeReport(r,db);
@@ -127,4 +127,33 @@ test('captures all three native formats and keeps completed measurements from an
   validateSource({...fixture(),suites:partial},repo);
   assert.equal(partial[4].outcome,'unavailable');
   assert.equal(partial[1].measurements[0].value,8);
+});
+
+test('groups renderers by workload and summarizes them', async () => {
+  const {splitWorkload,engineSuites,engineSummary,compareMany} = await import('../lib/engines.mjs');
+  const {compareURL} = await import('../lib/compare.mjs');
+  assert.deepEqual(splitWorkload({key:'core/solid@180p/gpu',label:'Solid · 180p · Metal'}),
+    {group:'core/solid@180p',variant:'gpu',variantLabel:'Metal',groupLabel:'Solid · 180p',facet:'180p',name:'Solid'});
+  assert.equal(splitWorkload({key:'render',label:'Render 150 frames'}).variant,'value');
+  const engines = (time,metal) => {
+    const run = fixture({pr:null,time});
+    run.suites[0].measurements = [['gpu','Metal',metal],['cpu','CPU',time],['remotion','Remotion',time * 10]]
+      .map(([id,label,value]) => row('core/solid@180p/' + id,'Solid · 180p · ' + label,value,'ms'));
+    return run;
+  };
+  const run = engines(500,400);
+  const [short] = engineSuites(run,null,(suite,key) => suite + ':' + key);
+  assert.deepEqual(short.variants.map(v => [v.id,v.slot]),[['gpu',0],['cpu',1],['remotion',2]]);
+  assert.deepEqual(short.facets,['180p']);
+  assert.equal(short.rows[0].cells.gpu.href,'short:core/solid@180p/gpu');
+  const summary = engineSummary(run);
+  assert.equal(summary.engines.find(e => e.id === 'gpu').wins,1);
+  assert.equal(Math.round(summary.engines.find(e => e.id === 'cpu').vsRemotion),10);
+  const [many] = compareMany([run,engines(250,400),engines(500,200)]);
+  const cpu = many.rows.find(r => r.variant === 'cpu');
+  assert.deepEqual(cpu.values.map(v => v.ms),[500,250,500]);
+  assert.equal(cpu.values[1].change.tone,'faster');
+  assert.equal(cpu.values[0].change,undefined);
+  assert.equal(compareURL(['1-1','2-1']),'/compare?baseline=1-1&candidate=2-1');
+  assert.equal(compareURL(['1-1','2-1','3-1'],'three'),'/compare?run=1-1&run=2-1&run=3-1&suite=three');
 });

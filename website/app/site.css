@@ -70,6 +70,10 @@
   --series-a: #5a72b0;
   --series-b: #d0602a;
   --grid-line: rgb(18 26 46 / 6%);
+  --syntax-keyword: #8b2d77;
+  --syntax-name: #245a9e;
+  --syntax-string: #296544;
+  --syntax-value: #99441c;
   color-scheme: light;
 }
 
@@ -102,6 +106,10 @@
   --series-a: #7088c8;
   --series-b: #e07a40;
   --grid-line: rgb(243 238 221 / 5%);
+  --syntax-keyword: #ed9cda;
+  --syntax-name: #97beff;
+  --syntax-string: #a8dd9c;
+  --syntax-value: #ffbb80;
   color-scheme: dark;
 }
 
@@ -111,10 +119,19 @@
   .ms-site { @apply bg-background text-foreground font-sans antialiased; transition: background-color .3s, color .3s; }
 }
 
+.landing-code :is(.hljs-keyword, .hljs-built_in, .hljs-meta) { color: var(--syntax-keyword); }
+.landing-code :is(.hljs-title, .hljs-attr, .hljs-attribute, .hljs-property, .hljs-type, .hljs-name) { color: var(--syntax-name); }
+.landing-code :is(.hljs-string, .hljs-regexp) { color: var(--syntax-string); }
+.landing-code :is(.hljs-number, .hljs-literal, .hljs-symbol) { color: var(--syntax-value); }
+.landing-code :is(.hljs-comment, .hljs-quote) { color: var(--muted-foreground); }
+
 @utility font-pixel {
   font-family: var(--font-pixel);
   letter-spacing: 0.02em;
 }
+
+.ms-site-menu > summary::-webkit-details-marker { display: none; }
+.ms-site-menu[open] > summary { background: var(--accent); }
 
 /* Vertical rules echoing the hero composition's column grid. */
 @utility bg-columns {

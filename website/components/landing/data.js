@@ -1,6 +1,6 @@
 export const repositoryURL = 'https://github.com/rxtech-lab/MotionSwift';
 export const docsURL = repositoryURL + '#readme';
-// Latest GitHub release; keep in step with npm/cli/README.md.
+// The Node and Swift installation examples use the documented CLI version.
 export const releaseVersion = '1.2.2';
 export const installCommand = 'npx @motionswift/cli render src/index.ts MyVideo out/video.mp4';
 
@@ -29,11 +29,5 @@ export const comparisons = [
   {id: 'LowerThirdGlassCard', title: 'Broadcast Lower-Third', source: 'RenderComp/free-remotion-templates', note: 'backdropFilter blur, radial glow, rounded clip'},
   {id: 'ShapeCircularProgress', title: 'Gradient Circular Progress', source: 'lifeprompt-team/remotion-scenes', note: 'SVG strokeDashoffset ring with linearGradient'},
   {id: 'ProductDemo', title: 'Acme Studio Product Demo', source: 'Alexwtlf/agentic-product-demo', note: 'OKLab token ramps, typing, SVG cursor'},
-];
-
-export const scenes = [
-  {src: '/media/ThreeCrystalOrbit.png', title: 'Crystal Orbit'},
-  {src: '/media/ThreeNeonCity.png', title: 'Neon City'},
-  {src: '/media/ThreeProbeFleet.png', title: 'Probe Fleet (USDZ)'},
 ];
 

@@ -1,6 +1,8 @@
 import {Suspense} from 'react';
 import Editor,{EditorStatus} from '../../../../components/editor/editor';
 
+export const metadata = {robots:{index:false, follow:false}};
+
 async function Project({params,searchParams}) {
   const {id} = await params;
   const {example} = await searchParams;
@@ -8,6 +10,6 @@ async function Project({params,searchParams}) {
 }
 export default function Page(props) {
   return <main className="ms-studio ms-studio-app">
-    <Suspense fallback={<EditorStatus>Opening project…</EditorStatus>}><Project {...props}/></Suspense>
+    <Suspense fallback={<EditorStatus/>}><Project {...props}/></Suspense>
   </main>;
 }

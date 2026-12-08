@@ -1,6 +1,7 @@
 'use client';
 import {useEffect, useRef, useState} from 'react';
 import {flushSync} from 'react-dom';
+import {useLocale} from '@/components/locale';
 
 export function usePreviewScale(width) {
   const viewport = useRef(null);
@@ -56,6 +57,7 @@ export function PreviewText({id, text, style, ghost, editingText, finishText}) {
 }
 
 function InlineField({text, finish}) {
+  const {copy} = useLocale();
   const [draft,setDraft] = useState(text);
   const initial = useRef(text);
   const finished = useRef(false);
@@ -66,7 +68,7 @@ function InlineField({text, finish}) {
   }
   return <span className="ms-inline-edit">
     <span className="ms-inline-measure" aria-hidden="true">{draft}</span>
-    <input className="ms-inline-input" aria-label="Edit text on canvas" maxLength={240} enterKeyHint="done"
+    <input className="ms-inline-input" aria-label={copy.canvasEdit} maxLength={240} enterKeyHint="done"
       autoFocus onFocus={event => event.currentTarget.select()} value={draft} onChange={event => setDraft(event.target.value)}
       onBlur={event => end(event.currentTarget.value)} onKeyDown={event => {
         if (event.nativeEvent.isComposing || event.keyCode === 229) return;

@@ -53,3 +53,57 @@ export function loadProject(project: Project, options?: {
   signal?: AbortSignal;
   resolveAsset?: (id: string) => Blob | undefined | Promise<Blob | undefined>;
 }): Promise<Renderer>;
+
+export type SourceFiles = Readonly<Record<string, string>>;
+export interface Composition {
+  id: string;
+  width: number;
+  height: number;
+  fps: number;
+  durationInFrames: number;
+}
+export interface FileOptions {
+  entry?: string;
+  composition?: string;
+  assetBase?: string;
+  signal?: AbortSignal;
+  isolated?: boolean;
+}
+export interface SourceNode {
+  path: string;
+  type: string;
+  text: string | null;
+  src: string | null;
+  source: string | null;
+  style: Record<string, string | number | null>;
+  children: SourceNode[];
+}
+export interface CompiledFiles {
+  composition: Composition;
+  compositions: Composition[];
+  sampleFrame(frame: number): Promise<SourceNode[]>;
+  release(): void;
+}
+export function compileFiles(files: SourceFiles, options?: FileOptions): Promise<CompiledFiles>;
+export type FrameLayer = {
+  id: string;
+  name: string;
+  source: string | null;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color: string;
+} & ({ kind: 'shape'; radius: number } | { kind: 'text'; text: string; font: string });
+export interface FileFrame {
+  frame: number;
+  background: string;
+  layers: FrameLayer[];
+}
+export interface FileRenderer {
+  composition: Composition;
+  compositions: Composition[];
+  renderFrame(canvas: HTMLCanvasElement, frame: number): Promise<FileFrame | false>;
+  release(): void;
+}
+export function loadFiles(files: SourceFiles, options?: FileOptions): Promise<FileRenderer>;
