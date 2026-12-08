@@ -4,6 +4,7 @@ import {Download} from 'lucide-react';
 import {totalFrames} from '@motionswift/wasm';
 import {Dialog} from './shell';
 import {useLocale} from '@/components/locale';
+import {trackEvent} from '@/lib/analytics.mjs';
 import {formatMessage} from '@/lib/i18n/messages.mjs';
 
 function resolutions({width,height}) {
@@ -65,6 +66,7 @@ export default function ExportDialog({session,close,jobRef,changeAnswers,allowTr
       downloadURL.current = URL.createObjectURL(blob);
       const name = project.name.replace(/[\\/]/g, '-').trim();
       setResult({url:downloadURL.current, filename:(name || copy.videoName)+extension, width, height, fps});
+      trackEvent('video_export_complete', {video_format: extension.slice(1)});
     } catch (failure) {
       if (!job.signal.aborted) setError(transparentBackground && failure.name === 'NotSupportedError'
         ? copy.transparentExportUnsupported : failure.message || copy.exportFailed);
@@ -87,7 +89,8 @@ export default function ExportDialog({session,close,jobRef,changeAnswers,allowTr
     </div> : result ? <div className="ms-export-progress">
       <p role="status">{copy.videoReady}</p>
       <small>{result.width} × {result.height} · {result.fps} fps</small>
-      <div className="ms-export-actions"><a className="ms-account-action ms-export-download" href={result.url} download={result.filename}>
+      <div className="ms-export-actions"><a className="ms-account-action ms-export-download" href={result.url} download={result.filename}
+        data-analytics-download="video_export">
         <Download size={15} aria-hidden="true"/>{copy.downloadVideo}</a></div>
     </div> : <form onSubmit={start}>
       {allowTransparency && <label>{copy.exportFormat}<select value={format} onChange={event => {
