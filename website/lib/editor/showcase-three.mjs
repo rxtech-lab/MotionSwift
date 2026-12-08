@@ -59,7 +59,7 @@ function syncObjects(parent, nodes, resource) {
   });
 }
 
-export function createShowcaseThreeRenderer() {
+export function createShowcaseThreeRenderer({transparentBackground=false} = {}) {
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('webgl2', {alpha:true, antialias:true});
   if (!context) throw Error('This browser could not start WebGL 2 for the 3D scene.');
@@ -83,7 +83,7 @@ export function createShowcaseThreeRenderer() {
       const {width,height,flat,background,fog,camera:view,objects} = JSON.parse(serialized);
       if (canvas.width !== width || canvas.height !== height) renderer.setSize(width, height, false);
       renderer.toneMapping = flat ? NoToneMapping : ACESFilmicToneMapping;
-      stage.background = background && new Color().fromArray(background);
+      stage.background = !transparentBackground && background ? new Color().fromArray(background) : null;
       stage.fog = fog && (fog.type === 'linear'
         ? new Fog(new Color().fromArray(fog.color), fog.near, fog.far)
         : new FogExp2(new Color().fromArray(fog.color), fog.density));

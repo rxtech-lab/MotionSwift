@@ -144,7 +144,7 @@ export default function Gallery() {
           {sources.map(name => <Button key={name} size="sm" variant={source === name ? 'default' : 'outline'}
             aria-pressed={source === name} onClick={() => setSource(name)} className="font-mono text-xs">{name === 'All' ? copy.all : name}</Button>)}
         </div>
-        <ShowcaseCards items={examples} locale={locale} editLabel={site.editExample}/>
+        <ShowcaseCards items={examples} locale={locale} editLabel={site.editExample} action={site.editVideo}/>
         <a href="/examples/showcase-licenses.txt" className="text-xs text-muted-foreground underline">{site.licenses}</a>
       </Section>
     </div>

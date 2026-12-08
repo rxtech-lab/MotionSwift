@@ -1,7 +1,8 @@
 import {createProject, totalFrames} from '@motionswift/wasm';
 import {createShowcaseProject, showcaseExamples} from './showcase.mjs';
 import {applyOperations} from './edits.mjs';
-import {addableProperties, builtinPropertyDefault, layerProperties, propertyValue} from './properties.mjs';
+import {applyLayerProperty} from './properties.mjs';
+import {applyInspectorValues,validateInspectorSettings} from './inspector-settings.mjs';
 import {withCameraKey} from './showcase-frame.mjs';
 import {openProject, readAsset, saveProject, SaveConflict} from './storage.mjs';
 
@@ -97,27 +98,25 @@ export class EditorSession {
     const scene = next.scenes.find(item => item.id === sceneId);
     const layer = scene?.layers.find(item => item.id === layerId);
     if (!layer) throw Error('This layer is no longer in the scene');
-    const removing = draft === null;
-    const existing = layerProperties(scene, layer).find(item => item.key === key);
-    const property = existing ?? (!removing && addableProperties(scene, layer).find(item => item.key === key));
-    if (!property?.control || (property.kind && property.kind !== 'static')) throw Error('This property is controlled by code');
-    const value = removing ? null : propertyValue(property, draft.input, draft.unit);
-    if (!removing && value === existing?.value) return false;
-    if (layer.binding) {
-      scene.styleOverrides ??= {};
-      (scene.styleOverrides[layer.stamp] ??= {})[key] = value;
-    } else if (removing) {
-      // The renderer needs concrete geometry and colours for built-in layers.
-      layer[key] = builtinPropertyDefault(next, scene, layer, key);
-      (layer.removedProperties ??= []).push(key);
-    } else {
-      layer[key] = value;
-      if (layer.removedProperties) {
-        layer.removedProperties = layer.removedProperties.filter(removed => removed !== key);
-        if (!layer.removedProperties.length) delete layer.removedProperties;
-      }
-    }
+    if (!applyLayerProperty(next,scene,layer,key,draft)) return false;
     next.revision++;
+    this.accept(next);
+    return true;
+  }
+  setInspectorSettings(sceneId, input) {
+    const scene = this.project.scenes.find(item => item.id === sceneId);
+    if (!scene) throw Error('This scene is no longer in the project');
+    const settings = validateInspectorSettings(scene,input);
+    if (JSON.stringify(settings.settings) === JSON.stringify(scene.inspectorSettings?.settings ?? [])) return false;
+    const nextScene = {...scene,inspectorSettings:settings};
+    if (!settings.settings.length) delete nextScene.inspectorSettings;
+    this.accept({...this.project,revision:this.project.revision+1,
+      scenes:this.project.scenes.map(item => item === scene ? nextScene : item)});
+    return true;
+  }
+  changeInspectorValues(sceneId,values) {
+    const next = applyInspectorValues(this.project,sceneId,values);
+    if (next === this.project) return false;
     this.accept(next);
     return true;
   }

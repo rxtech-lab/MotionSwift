@@ -73,3 +73,60 @@ export async function propertyChecks(page, site) {
   await expect(fontSize).toHaveCount(0);
   console.log('Layer property edits, right-click and keyboard deletion, undo and saved showcase overrides passed');
 }
+
+export async function inspectorSettingsChecks(page,site) {
+  await openExample(page,site,'Title');
+  const settings = page.getByRole('region',{name:'Settings',exact:true});
+  const configuration = await dialog(page,'Configure inspector settings');
+  const source = configuration.getByLabel('Settings JSON');
+  const target = configuration.getByLabel('Insert an editable property');
+  const add = configuration.getByRole('button',{name:'Add to JSON'});
+  await source.fill('{');
+  await apply(configuration);
+  await expect(configuration.getByRole('alert')).toHaveText('Enter valid settings JSON.');
+  await source.fill(JSON.stringify({version:1,settings:[]}));
+  for (const label of ['Title · Text','Title · Font size','Scene · Background']) {
+    await target.selectOption({label});
+    await add.click();
+  }
+  const config = JSON.parse(await source.inputValue());
+  const [text,size,background] = config.settings;
+  text.label = 'Headline';
+  Object.assign(size,{type:'Slider',label:'Headline size',min:16,max:96,step:1});
+  Object.assign(background,{type:'Choice',label:'Backdrop',options:[{value:'#173d36',label:'Green'},{value:'#291936',label:'Purple'}]});
+  await source.fill(JSON.stringify({...config,settings:[...config.settings,{...text,id:'duplicate'}]},null,2));
+  await apply(configuration);
+  await expect(configuration.getByRole('alert')).toContainText('unique ID and target');
+  await source.fill(JSON.stringify(config,null,2));
+  await apply(configuration);
+  await saved(page);
+  await expect(settings.getByLabel('Headline',{exact:true})).toHaveValue('Frame Study');
+
+  const backgroundPixel = () => page.locator('canvas').evaluate(canvas =>
+    [...canvas.getContext('2d').getImageData(0,0,1,1).data]);
+  const undo = page.getByRole('button',{name:'Undo',exact:true});
+  const redo = page.getByRole('button',{name:'Redo',exact:true});
+  await settings.getByLabel('Headline',{exact:true}).fill('Tonight');
+  await settings.getByRole('slider',{name:'Headline size'}).fill('68');
+  await settings.getByLabel('Purple').check();
+  await expect.poll(backgroundPixel).toEqual([23,61,54,255]);
+  await settings.getByRole('button',{name:'Apply settings'}).click();
+  await expect.poll(backgroundPixel).toEqual([41,25,54,255]);
+  await expect(page.getByRole('button',{name:'Edit text'})).toContainText('Tonight');
+  await page.getByRole('button',{name:'Edit Font size'}).waitFor();
+  await expect(page.getByRole('button',{name:'Edit Font size'})).toContainText('68');
+  await saved(page);
+  await snap(page,'json-rendered-inspector-settings');
+  await undo.click();
+  await expect(settings.getByLabel('Headline',{exact:true})).toHaveValue('Frame Study');
+  await expect(settings.getByRole('slider',{name:'Headline size'})).toHaveValue('32');
+  await expect(settings.getByLabel('Green')).toBeChecked();
+  await redo.click();
+  await saved(page);
+  await page.reload();
+  await expect(settings.getByLabel('Headline',{exact:true})).toHaveValue('Tonight');
+  await expect(settings.getByRole('slider',{name:'Headline size'})).toHaveValue('68');
+  await expect(settings.getByLabel('Purple')).toBeChecked();
+  await expect.poll(backgroundPixel).toEqual([41,25,54,255]);
+  console.log('JSON inspector settings validated and applied text, size and backdrop together, with undo, redo and reload.');
+}

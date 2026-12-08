@@ -22,16 +22,22 @@ export async function checkCrystalWasm(page,screenshots) {
 export async function checkShowcase(page, url, screenshots) {
   const nav = page.getByRole('navigation',{name:'Primary'});
   const options = nav.getByLabel('More options');
-  const studio = nav.getByRole('link',{name:'Open in Studio'});
+  const menu = nav.getByText('Open Studio',{exact:true});
+  const studio = nav.getByRole('link',{name:'Open Video Studio'});
+  const app = nav.getByRole('link',{name:'Open App Studio'});
   const github = nav.getByRole('link',{name:'GitHub',exact:true});
   await expect(github).toHaveAttribute('href','https://github.com/rxtech-lab/MotionSwift');
   await expect(github).toHaveText('');
-  await expect(studio).toBeVisible();
+  await expect(menu).toBeVisible();
   await options.click();
   await expect(nav.getByRole('group',{name:'Language'}).getByRole('link',{name:'English'})).toHaveAttribute('aria-current','page');
-  await studio.click();
-  await expect(page).toHaveURL(url+'/examples');
-  await expect(studio).toHaveAttribute('aria-current','location');
+  await menu.focus();
+  await page.keyboard.press('Enter');
+  await expect(studio).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(studio).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(url+'/video-studio');
   await expect(options).toBeVisible();
   await page.goto(url);
   await nav.getByRole('link',{name:'Install'}).click();
@@ -65,16 +71,19 @@ export async function checkShowcase(page, url, screenshots) {
   await install.getByRole('button',{name:'Node',exact:true}).click();
   await expect(install.locator('ol')).toContainText('npm install');
   await expect(picker).toHaveCount(0);
-  await nav.getByRole('link',{name:'Examples'}).click();
-  const gallery = page.locator('#examples');
-  const cards = gallery.getByRole('link',{name:/ in Studio$/});
-  await expect(cards).toHaveCount(showcaseExamples.length);
+  const featured = page.locator('#examples');
+  const featuredCards = featured.getByRole('link').filter({has:page.getByRole('heading',{level:3})});
+  await expect(featuredCards).toHaveCount(9);
   await checkCrystalWasm(page,screenshots);
-  await gallery.evaluate(el=>el.scrollIntoView({behavior:'instant'}));
+  await featured.getByRole('link',{name:'Show more'}).click();
+  await expect(page).toHaveURL(url+'/examples');
+  const cards = page.getByRole('link',{name:/ in Studio$/});
+  await expect(cards).toHaveCount(showcaseExamples.length);
   await page.screenshot({path:path.join(screenshots,'native-examples.png')});
   const preview = cards.first().locator('video');
   await cards.first().hover();
   await expect.poll(() => preview.evaluate(video => video.currentTime)).toBeGreaterThan(0);
+  await page.goto(url);
   const showcase = page.getByRole('heading',{name:'MotionSwift Showcase',exact:true}).locator('xpath=ancestor::section');
   const releaseLink = showcase.getByRole('link');
   const [platform, tag] = (await showcase.locator('p').first().innerText()).split(' · ');
@@ -91,8 +100,8 @@ export async function checkShowcase(page, url, screenshots) {
   }
   await showcase.screenshot({path:path.join(screenshots,'showcase-app.png')});
   for (const item of showcaseExamples) {
-    await page.goto(url+'/#examples');
-    const link = gallery.getByRole('link',{name:'Edit '+item.title+' in Studio',exact:true});
+    await page.goto(url+'/examples');
+    const link = page.getByRole('link',{name:'Edit '+item.title+' in Studio',exact:true});
     await link.click();
     await expect(page.locator('.ms-showcase-viewport')).toHaveAttribute('data-frame',String(item.previewFrame));
     await expect(page.getByRole('button',{name:'Rename project'})).toContainText(item.title);
@@ -115,7 +124,7 @@ export async function checkShowcase(page, url, screenshots) {
       await page.reload();
       await expect(page.locator('.ms-showcase-frame')).toContainText('Northern Sky');
       await page.screenshot({path:path.join(screenshots,'editable-showcase.png')});
-      await page.goto(url+'/#examples');
+      await page.goto(url+'/examples');
       await link.click();
       await expect(page.locator('.ms-showcase-frame')).toContainText('AURORA');
       assert.notEqual(page.url(), savedURL);
@@ -125,7 +134,11 @@ export async function checkShowcase(page, url, screenshots) {
   await page.setViewportSize({width:390,height:844});
   await page.goto(url+'/#install');
   await expect(github).toBeVisible();
-  await expect(studio).toBeVisible();
+  await menu.click();
+  await expect(app).toBeVisible();
+  await app.click();
+  await expect(page).toHaveURL(url+'/app-studio');
+  await page.goto(url+'/#install');
   await nav.getByRole('link',{name:'Install'}).click();
   await install.getByRole('button',{name:'Swift',exact:true}).click();
   await expect(install.getByLabel('Swift example file')).toBeVisible();

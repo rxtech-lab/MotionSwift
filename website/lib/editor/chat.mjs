@@ -1,5 +1,7 @@
-import {callSignature,finishTool,requestToolTurn,tokenUsage} from './flowcy-tools.mjs';
+import {callSignature,finishTool,tokenUsage} from './flowcy-tools.mjs';
 import {compileSourceEdit,readSceneSource,sourceEditTool} from './sources.mjs';
+import {projectReviewSource} from './review-source.mjs';
+import {requestFrameTurn,reviewVideo} from './video-review.mjs';
 
 function addUsage(first,second) {
   if (!first || !second) return;
@@ -7,7 +9,7 @@ function addUsage(first,second) {
     outputTokens:first.outputTokens+second.outputTokens,totalTokens:first.totalTokens+second.totalTokens});
 }
 
-export async function sendTurn({session,scene,prompt,history,modelId,onText,onProposal,editedReply,signal}) {
+export async function sendTurn({session,scene,prompt,history,modelId,onText,onProposal,editedReply,reviewing,reviewUnavailable,signal}) {
   const project=session.project;
   const chatId=session.chatId;
   const source=await readSceneSource(project,scene,signal);
@@ -27,10 +29,13 @@ export async function sendTurn({session,scene,prompt,history,modelId,onText,onPr
   }
   async function request(user) {
     checkCurrent();
-    const turn=await requestToolTurn({messages:[...history,user],modelId,tools:[sourceEditTool,finishTool],
-      onText,onCalls:onProposal,signal});
-    checkCurrent();
-    return turn;
+    const frames=projectReviewSource(session,project,signal);
+    try {
+      const turn=await requestFrameTurn({messages:[...history,user],modelId,tools:[sourceEditTool,finishTool],
+        onText,onCalls:onProposal,signal},frames);
+      checkCurrent();
+      return turn;
+    } finally {frames.release();}
   }
   async function compile(calls) {
     const edits=[],receipts=[];
@@ -53,7 +58,6 @@ export async function sendTurn({session,scene,prompt,history,modelId,onText,onPr
   try { edit=await compile(turn.calls); }
   catch(error) {
     checkCurrent();
-    if(turn.finishedByTool) throw error;
     onText?.('');
     onProposal?.([]);
     user=userMessage('Studio could not compile the previous edit: '+error.message+'. Fix the source and send one corrected file batch.');
@@ -65,27 +69,33 @@ export async function sendTurn({session,scene,prompt,history,modelId,onText,onPr
   checkCurrent();
 
   let message=turn.message;
-  const {calls,finishedByTool}=turn;
+  const {calls}=turn;
   const {next,changed,receipts}=edit;
   const parts=calls.map(call=>({type:'tool-call',toolCallId:call.id,toolName:call.name,input:call.arguments}));
   const result={role:'tool',content:calls.map(call=>({type:'tool-result',toolCallId:call.id,toolName:call.name,
     output:{type:'json',value:{compiled:true,files:call.arguments.files.map(file=>file.path),revision:next?.revision ?? project.revision}}}))};
 
-  if(calls.length && !finishedByTool) {
-    onText?.('');
-    const close={role:'user',content:'The Remotion file batch compiled successfully and Studio will apply it with this reply. Briefly tell the user what changed in their language, using plain text or finish. Wait for the next user message.'};
+  const messages=[{role:'user',content:prompt},...turn.transcript];
+  if(calls.length) messages.push({role:'assistant',content:parts},result);
+  if(next) {
+    onText?.(reviewing);
+    const editedScene=next.scenes.find(item=>item.id===scene.id);
+    const frames=projectReviewSource(session,next,signal);
+    const offset=next.scenes.slice(0,next.scenes.indexOf(editedScene)).reduce((sum,item)=>sum+item.duration,0);
     try {
-      const final=await requestToolTurn({messages:[...history,user,{role:'assistant',content:parts},result,close],modelId,
-        tools:[finishTool],onText,signal:AbortSignal.any(signal?[signal,AbortSignal.timeout(15000)]:[AbortSignal.timeout(15000)])});
-      usage=addUsage(usage,final.usage);
-      message=final.message.trim() || editedReply;
-    } catch { message=editedReply; }
+      const review=await reviewVideo({...frames,start:offset,end:offset+editedScene.duration-1,brief:prompt,modelId,signal});
+      message=[message.trim(),review].filter(Boolean).join('\n\n');
+    } catch {
+      checkCurrent();
+      message=[message.trim() || editedReply,reviewUnavailable].join('\n\n');
+    } finally {frames.release();}
+    // Native image reviews do not report usage, so a total for this turn is unavailable.
+    if(usage) usage={...usage,scope:'edit'};
   }
   checkCurrent();
+  if(!message.trim() && calls.length) message=editedReply;
   if(!message.trim()) throw Error('Flowcy returned an empty response. Your draft is saved.');
-  parts.push({type:'text',text:message});
-  const messages=[{role:'user',content:prompt},{role:'assistant',content:parts}];
-  if(calls.length) messages.push(result);
+  messages.push({role:'assistant',content:[{type:'text',text:message}]});
   if(next) for(const [key,value] of receipts) session.receipts.set(key,value);
   session.finishTurn(messages,receipts.map(([id])=>id),next,usage);
   return {changed};

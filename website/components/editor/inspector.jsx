@@ -1,6 +1,7 @@
 'use client';
 import {useState} from 'react';
 import {FileCode,Film,Plus,Settings2,Shapes,Type} from 'lucide-react';
+import {InspectorSettings} from './inspector-settings';
 import {LayerProperties} from './properties';
 import {Dialog} from './shell';
 import {useLocale} from '@/components/locale';
@@ -8,7 +9,7 @@ import {formatMessage} from '@/lib/i18n/messages.mjs';
 
 const kindIcon = {shape:Shapes,text:Type,video:Film};
 
-export default function Inspector({project,scene,layer,select,selectScene,open}) {
+export default function Inspector({project,scene,layer,select,selectScene,open,applySettings}) {
   const {copy} = useLocale();
   return <aside className="ms-inspector" aria-label={copy.sceneInspector}>
     <div className="ms-panel-head"><h2>{copy.inspector}</h2></div>
@@ -27,6 +28,7 @@ export default function Inspector({project,scene,layer,select,selectScene,open})
             onClick={()=>select(l.id)}><Icon size={13} aria-hidden="true"/><span>{l.name}</span></button>;})}</div>
         {!scene.layers.length && <button className="ms-empty-action" onClick={()=>open('add')}>{copy.firstLayer}</button>}
       </section>
+      <InspectorSettings scene={scene} open={open} apply={applySettings}/>
       {layer && <section className="ms-section ms-props"><div className="ms-section-head"><h3>{copy[layer.kind+'Layer'] ?? layer.kind}</h3></div>
         <p className="ms-layer-name">{layer.name}</p>
         {layer.kind==='text' && <button onClick={()=>open('text')}>{copy.editText} <span>{layer.text}</span></button>}

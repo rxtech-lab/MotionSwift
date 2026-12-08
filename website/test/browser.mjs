@@ -1,3 +1,4 @@
+import {siteMessages} from '../lib/i18n/site.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
 import {once} from 'node:events';
@@ -115,6 +116,8 @@ try {
     }
     const galleryResponse = await staticPage.goto(url + path + '/examples');
     assert.match(galleryResponse.headers()['cache-control'] ?? '', /\bs-maxage=[1-9]\d*/);
+    await expect(staticPage.getByRole('heading',{level:1})).toHaveText(siteMessages(locale).examples);
+    await staticPage.goto(url + path + '/video-studio');
     await expect(staticPage.getByRole('heading',{level:1})).toHaveText(gallery);
     await staticPage.goto(url + path + '/benchmarks');
     await expect(staticPage.getByRole('heading',{level:1})).toHaveText(benchmarks);

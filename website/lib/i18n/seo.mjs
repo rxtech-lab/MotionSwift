@@ -3,7 +3,7 @@ import {defaultLocale, locales, localizedPath} from './routing.mjs';
 const publicSiteURL = 'https://www.motionswift.dev';
 const localSiteURL = 'http://localhost:3000';
 export const siteURL = new URL(process.env.BENCHMARK_SITE_URL || publicSiteURL).origin;
-export const indexablePaths = ['/', '/examples', '/benchmarks', '/main'];
+export const indexablePaths = ['/', '/examples', '/examples/github-recap', '/benchmarks', '/main'];
 export const socialImageSize = {width:1200, height:630};
 
 const openGraphLocales = {en:'en_US', 'zh-CN':'zh_CN', 'zh-TW':'zh_TW', ja:'ja_JP'};

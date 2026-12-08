@@ -20,14 +20,14 @@ const sessionKey = () => {
   return key;
 };
 
-function seal(token,id) {
+export function seal(token,id) {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', sessionKey(), iv);
   cipher.setAAD(Buffer.from(id));
   const encrypted = Buffer.concat([cipher.update(token,'utf8'),cipher.final()]);
   return Buffer.concat([iv,cipher.getAuthTag(),encrypted]).toString('base64url');
 }
-function unseal(value,id) {
+export function unseal(value,id) {
   const data=Buffer.from(value,'base64url');
   const decipher=createDecipheriv('aes-256-gcm',sessionKey(),data.subarray(0,12));
   decipher.setAAD(Buffer.from(id));
@@ -126,9 +126,19 @@ export async function accountToken(request) {
   return pendingRefreshes.get(id);
 }
 
+export async function accountSubject(request) {
+  const session = cookie(request,sessionCookie);
+  if (!session || !await accountToken(request)) return null;
+  const {rows} = await database().execute({sql:'SELECT subject FROM editor_sessions WHERE session_hash=? AND expires>?',
+    args:[hash(session),Date.now()]});
+  return rows[0]?.subject ?? null;
+}
+
 export async function signIn(request) {
   const requested = new URL(request.url).searchParams.get('returnTo');
-  const path = /^\/editor\/[a-zA-Z0-9_-]{1,80}$/.test(unlocalizedPath(requested ?? '')) ? requested : '/examples';
+  const safe = typeof requested === 'string' && /^\/[a-zA-Z0-9/_-]+$/.test(requested) &&
+    /^\/(?:editor\/[a-zA-Z0-9_-]{1,80}|app-studio(?:\/[a-zA-Z0-9_-]{1,80})?)$/.test(unlocalizedPath(requested));
+  const path = safe ? requested : '/examples';
   try {
     const client = process.env.FLOWCY_CLIENT_ID;
     if (!client || !process.env.FLOWCY_CLIENT_SECRET) throw Error();

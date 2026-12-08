@@ -3,6 +3,8 @@ import {Examples} from '@/components/landing/examples';
 import {Showcase} from '@/components/landing/showcase';
 import {Scenes} from '@/components/landing/scenes';
 import {Hero} from '@/components/landing/hero';
+import {GitHubRecapBanner} from '@/components/landing/github-recap-banner';
+import {FlowcyCut} from '@/components/landing/flowcy-cut';
 import {Features} from '@/components/landing/features';
 import {GetStarted} from '@/components/landing/get-started';
 import {CallToAction, SiteFooter} from '@/components/landing/footer';
@@ -33,7 +35,9 @@ export default async function Landing({params}) {
   return <>
     <SiteHeader locale={locale} copy={site}/>
     <main>
+      <GitHubRecapBanner locale={locale} copy={copy}/>
       <Hero locale={locale} copy={copy}/>
+      <FlowcyCut copy={copy}/>
       <Examples locale={locale} copy={copy} site={site}><Scenes locale={locale} copy={copy} site={site}/></Examples>
       <Showcase copy={copy} release={release}/>
       <GetStarted copy={copy}/>

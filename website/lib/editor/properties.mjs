@@ -135,3 +135,27 @@ export function propertyValue(property, input, unit) {
   }
   return value;
 }
+
+export function applyLayerProperty(next, scene, layer, key, draft) {
+  const removing = draft === null;
+  const existing = layerProperties(scene, layer).find(item => item.key === key);
+  const property = existing ?? (!removing && addableProperties(scene, layer).find(item => item.key === key));
+  if (!property?.control || (property.kind && property.kind !== 'static')) throw Error('This property is controlled by code');
+  const value = removing ? null : propertyValue(property, draft.input, draft.unit);
+  if (!removing && value === existing?.value) return false;
+  if (layer.binding) {
+    scene.styleOverrides ??= {};
+    (scene.styleOverrides[layer.stamp] ??= {})[key] = value;
+  } else if (removing) {
+    // The renderer needs concrete geometry and colours for built-in layers.
+    layer[key] = builtinPropertyDefault(next, scene, layer, key);
+    (layer.removedProperties ??= []).push(key);
+  } else {
+    layer[key] = value;
+    if (layer.removedProperties) {
+      layer.removedProperties = layer.removedProperties.filter(removed => removed !== key);
+      if (!layer.removedProperties.length) delete layer.removedProperties;
+    }
+  }
+  return true;
+}

@@ -57,13 +57,18 @@ private let bg5Fixtures = URL(fileURLWithPath: #filePath)
   }
 
   private func waitForFrame(_ model: EditorModel, number: Int, text: String? = nil) async throws {
-    for _ in 0..<500 {
+    // The first frame of a reloaded 3D scene can take longer on shared CI runners.
+    let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+    while ContinuousClock.now < deadline {
+      if let error = model.player.renderError {
+        throw MotionError("BG 5 frame \(number) failed to render: \(error)")
+      }
       if let frame = model.player.displayedFrame, frame.frame == number,
          text.map({ containsText($0, in: frame.tree) }) ?? true { return }
       try await Task.sleep(for: .milliseconds(20))
     }
-    Issue.record("Expected BG 5 frame \(number) with text \(text ?? "(any)")")
-    throw CancellationError()
+    let displayed = model.player.displayedFrame.map { String($0.frame) } ?? "none"
+    throw MotionError("Timed out waiting for BG 5 frame \(number) with text \(text ?? "(any)"), last displayed frame: \(displayed)")
   }
 
   private func containsText(_ text: String, in node: RenderNode?) -> Bool {

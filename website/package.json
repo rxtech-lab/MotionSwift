@@ -14,11 +14,18 @@
     "start": "next start",
     "migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
     "test": "node --test test/*.test.mjs",
-    "test:browser": "node test/browser.mjs"
+    "test:browser": "node test/browser.mjs",
+    "provision:year-wrap": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/provision-year-wrap.mjs",
+    "test:apps": "node test/apps-browser.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1186.0",
+    "@json-render/core": "0.23.2",
+    "@json-render/react": "0.23.2",
     "@libsql/client": "0.17.4",
     "@motionswift/wasm": "file:../npm/wasm",
+    "@napi-rs/canvas": "1.2.1",
+    "ai": "7.1.1",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "cn": "^0.5.2",
@@ -34,7 +41,8 @@
     "remark-gfm": "4.0.1",
     "tailwind-merge": "3.7.3",
     "three": "0.187.0",
-    "tw-animate-css": "1.4.0"
+    "tw-animate-css": "1.4.0",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",

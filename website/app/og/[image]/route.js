@@ -3,6 +3,7 @@ import {HEIGHT, WIDTH, heroFrame} from '@/compositions/hero-scene';
 import {marketingMessages} from '@/lib/i18n/marketing.mjs';
 import {defaultLocale} from '@/lib/i18n/routing.mjs';
 import {socialImageSize} from '@/lib/i18n/seo.mjs';
+import {RecapCard} from './recap-card';
 
 const {heroCaptionCompatibility, heroCaptionEditor} = marketingMessages(defaultLocale);
 const cards = new Map([
@@ -18,7 +19,14 @@ const cards = new Map([
 ]);
 
 export async function GET(_request, {params}) {
-  const card = cards.get((await params).image);
+  const name = (await params).image;
+  if (name === 'github-recap.png') {
+    const {width, height} = socialImageSize;
+    const image = new ImageResponse(<RecapCard width={width} height={height}/>,
+      {width, height, headers:{'Cache-Control':'public, max-age=3600'}});
+    return new Response(await image.arrayBuffer(), {headers:image.headers});
+  }
+  const card = cards.get(name);
   if (!card) return new Response(null, {status:404});
 
   const {frame, ...props} = card;

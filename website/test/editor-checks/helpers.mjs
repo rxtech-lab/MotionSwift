@@ -30,7 +30,7 @@ export async function pixels(p,name,frame) {
   assert.ok(result.pass,name+' at '+frame+': '+result.different+' changed RGBA pixels');
 }
 export async function openExample(p,site,name) {
-  await p.goto(site+'/examples');
+  await p.goto(site+'/video-studio');
   await p.getByRole('button',{name:name==='Blank'?'Blank project':'Open example '+name,exact:name!=='Blank'}).click();
   await saved(p);await expect(p.locator('canvas')).toHaveAttribute('data-frame','0');
   return p.url();

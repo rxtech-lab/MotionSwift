@@ -27,7 +27,9 @@ export function ToolRows({calls, pending=false, animate=false}) {
   if (!calls.length) return null;
   const rows=calls.map((call,index)=>{
     const {files,operations}=call.input ?? call.arguments ?? {};
-    const title=Array.isArray(files)?copy.editSources:copy.sceneChange;
+    const inspecting=(call.toolName ?? call.name)==='review_frame';
+    const title=inspecting ? formatMessage(copy.inspectFrame,{frame:(call.input ?? call.arguments).frame})
+      : Array.isArray(files)?copy.editSources:copy.sceneChange;
     return <details className="ms-tool-row" key={call.toolCallId ?? call.id} data-enter={animate}
       style={{'--tool-order':Math.min(index,5)}}>
       <summary><ChevronRight className="ms-disclosure" aria-hidden="true"/><Wrench className="ms-tool-icon" aria-hidden="true"/>
@@ -51,22 +53,41 @@ export function ToolRows({calls, pending=false, animate=false}) {
   </section>;
 }
 
+export function ChatTurn({prompt,children}) {
+  const {copy:{flowcy}} = useLocale();
+  return <article className="ms-turn">
+    {prompt && <p className="ms-user-prompt" aria-label={flowcy.you}>{prompt}</p>}
+    {children}
+  </article>;
+}
+
+export function StreamingReply({text}) {
+  const {copy:{flowcy}} = useLocale();
+  return text ? <AssistantMarkdown text={text}/> : <p className="ms-answer ms-thinking">{flowcy.thinking}</p>;
+}
+
 export function Turn({turn,animate}) {
   const {locale,copy:{flowcy}} = useLocale();
   const user=turn.messages.find(m=>m.role==='user');
-  const parts=turn.messages.find(m=>m.role==='assistant')?.content || [];
+  const parts=turn.messages.filter(message=>message.role==='assistant').flatMap(({content})=>
+    typeof content==='string' ? [{type:'text',text:content}] : content);
   const calls=parts.filter(part=>part.type==='tool-call' && (!turn.appliedIds || turn.appliedIds.includes(part.toolCallId)));
   const replies=parts.filter(part=>part.type==='text' && part.text.trim());
+  const results=turn.messages.filter(m=>m.role==='tool').flatMap(m=>m.content);
+  const inspections=parts.filter(part=>part.type==='tool-call' && part.toolName==='review_frame');
   const usage=turn.usage;
-  return <article className="ms-turn">
-    <p className="ms-user-prompt" aria-label={flowcy.you}>{user?.content}</p>
+  return <ChatTurn prompt={user?.content}>
+    {inspections.map((part,i)=>{
+      const value=results.find(result=>result.toolCallId===part.toolCallId)?.output?.value;
+      return <p key={i} className="ms-answer">{value?.error || formatMessage(flowcy.inspectedFrame,{frame:part.input.frame})}</p>;
+    })}
     <ToolRows calls={calls} animate={animate}/>
     {replies.map((part,index) => <AssistantMarkdown key={index} text={part.text}/>)}
     {!!calls.length && !replies.length && <p className="ms-answer">{flowcy.sceneApplied}</p>}
-    {usage && <p className="ms-turn-usage">{formatMessage(flowcy.turnUsage,{
+    {usage && <p className="ms-turn-usage">{formatMessage(usage.scope==='edit'?flowcy.editUsage:flowcy.turnUsage,{
       total:usage.totalTokens.toLocaleString(locale),
       input:usage.inputTokens.toLocaleString(locale),
       output:usage.outputTokens.toLocaleString(locale),
     })}</p>}
-  </article>;
+  </ChatTurn>;
 }

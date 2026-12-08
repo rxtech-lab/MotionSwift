@@ -5,18 +5,19 @@ import {expect} from '@playwright/test';
 import {BufferSource,Input,MP4,WEBM} from 'mediabunny';
 import {apply,dialog,draw,fixture,openExample,record,saved,snap} from './helpers.mjs';
 
-async function downloadVideo(page, panel, {width,height,fps,seconds}) {
+async function downloadVideo(page, panel, {width,height,fps,seconds,transparent=false}) {
   await panel.getByRole('button',{name:'Export video',exact:true}).click();
   const link = panel.getByRole('link',{name:'Download video'});
   await expect(link).toBeVisible({timeout:60000});
   const downloading = page.waitForEvent('download');
   await link.click();
   const file = await downloading;
-  assert.match(file.suggestedFilename(), /\.(mp4|webm)$/);
+  assert.match(file.suggestedFilename(), transparent ? /\.webm$/ : /\.(mp4|webm)$/);
   const input = new Input({formats:[MP4,WEBM],source:new BufferSource(await readFile(await file.path()))});
   try {
     const video = await input.getPrimaryVideoTrack();
     assert.ok(video,'A video track was downloaded');
+    assert.equal(await video.canBeTransparent(),transparent);
     assert.equal(await video.getDisplayWidth(),width);
     assert.equal(await video.getDisplayHeight(),height);
     assert.ok(Math.abs(await video.computeDuration()-seconds) < 0.002);
@@ -44,6 +45,7 @@ async function sampleVideo(link, {x,y,width,height,time}) {
     video.src = element.href;
     await loaded;
     const pixels = () => {
+      ctx.clearRect(0,0,canvas.width,canvas.height);
       ctx.drawImage(video,x,y,width,height,0,0,canvas.width,canvas.height);
       return Array.from(ctx.getImageData(0,0,canvas.width,canvas.height).data);
     };
@@ -69,10 +71,19 @@ const previewSample = canvas => canvas.evaluate(source => {
 });
 
 export async function sourceExportCheck(page) {
-  const panel = await dialog(page,'Export video');
+  let panel = await dialog(page,'Export video');
   const link = await downloadVideo(page,panel,{width:640,height:360,fps:30,seconds:3});
   const [first,later] = await sampleVideo(link,{x:300,y:200,width:1,height:1,time:1.5});
   assert.ok(first[2]>first[0]+20 && later[0]>later[2]+50,'Source-based export follows the changed Remotion frame');
+  await panel.getByRole('button',{name:'Close dialog'}).click();
+
+  panel = await dialog(page,'Export video');
+  await panel.getByLabel('Format').selectOption({label:'Transparent WebM'});
+  const transparent = await downloadVideo(page,panel,{width:640,height:360,fps:30,seconds:3,transparent:true});
+  const [caption] = await sampleVideo(transparent,{x:0,y:0,width:240,height:36,time:1.5});
+  const [background] = await sampleVideo(transparent,{x:300,y:200,width:1,height:1,time:1.5});
+  assert.ok(caption.some((value,index) => index % 4 === 3 && value > 60),'The source caption remains visible');
+  assert.ok(background[3] < 10,'The Remotion scene backdrop becomes transparent');
   await panel.getByRole('button',{name:'Close dialog'}).click();
 }
 
@@ -162,6 +173,37 @@ export async function crystalOrbitChecks(page,site) {
   await panel.getByRole('button',{name:'Close dialog'}).click();
 }
 
+async function transparentExportChecks(page,site) {
+  await openExample(page,site,'Pulse');
+  const before = await record(page);
+  let panel = await dialog(page,'Export video');
+  await expect(panel.getByLabel('Format')).toHaveValue('auto');
+  await panel.getByLabel('Format').selectOption({label:'Transparent WebM'});
+  let link = await downloadVideo(page,panel,{width:640,height:360,fps:30,seconds:3,transparent:true});
+  const [square,cleared] = await sampleVideo(link,{x:56,y:56,width:1,height:1,time:2});
+  assert.ok(square.every(value => value > 220),'The light square remains opaque');
+  assert.ok(cleared[3] < 10,'The area behind the moving square becomes transparent');
+  const [edge] = await sampleVideo(link,{x:300,y:160,width:20,height:20,time:2});
+  assert.ok(edge.some((value,index) => index % 4 === 3 && value > 20 && value < 230),
+    'Antialiased shape edges retain partial alpha');
+  await panel.getByRole('button',{name:'Close dialog'}).click();
+  assert.deepEqual(await record(page),before);
+
+  await page.goto(site+'/editor/new?example=ShapeCircularProgress');
+  await expect(page.locator('.ms-showcase-viewport')).toHaveAttribute('data-frame','65');
+  panel = await dialog(page,'Export video');
+  await panel.getByLabel('Format').selectOption({label:'Transparent WebM'});
+  await panel.getByLabel('Resolution').selectOption('480p');
+  await panel.getByLabel('Frame rate').selectOption('25');
+  link = await downloadVideo(page,panel,{width:854,height:480,fps:25,seconds:3,transparent:true});
+  const [,backdrop] = await sampleVideo(link,{x:0,y:0,width:1,height:1,time:2});
+  const [,ring] = await sampleVideo(link,{x:417,y:180,width:20,height:16,time:2});
+  assert.ok(backdrop[3] < 10,'The composition backdrop becomes transparent');
+  assert.ok(ring.some((value,index) => index % 4 === 3 && value > 180),'The progress ring remains visible');
+  await panel.getByRole('button',{name:'Close dialog'}).click();
+  console.log('Transparent WebM downloads retain moving artwork, partial alpha and clear scene backdrops');
+}
+
 export async function exportChecks(page,site) {
   await openExample(page,site,'Blank');
   let panel = await dialog(page,'Add layer');
@@ -183,12 +225,7 @@ export async function exportChecks(page,site) {
   await panel.getByRole('button',{name:'Close dialog'}).click();
   assert.deepEqual(await record(page),before);
 
-  await page.goto(site+'/editor/new?example=ShapeCircularProgress');
-  await expect(page.locator('.ms-showcase-viewport')).toHaveAttribute('data-frame','65');
-  panel = await dialog(page,'Export video');
-  await panel.getByLabel('Resolution').selectOption('480p');
-  await panel.getByLabel('Frame rate').selectOption('25');
-  await downloadVideo(page,panel,{width:854,height:480,fps:25,seconds:3});
+  await transparentExportChecks(page,site);
   await crystalOrbitChecks(page,site);
   console.log('Studio video downloads preserve timeline timing, imported clips, selected output settings and the animated 3D scene');
 }

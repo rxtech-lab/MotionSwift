@@ -18,7 +18,7 @@ export function Scenes({locale, copy, site}) {
       <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium">
         <a href={localizedPath(locale,'/editor/new?example=' + id)} aria-label={formatMessage(site.editExample,{title})}
           className="inline-flex items-center gap-1 underline underline-offset-4">
-          {site.studio} <ArrowUpRight className="size-4" aria-hidden="true"/>
+          {site.editVideo} <ArrowUpRight className="size-4" aria-hidden="true"/>
         </a>
         <a href={repositoryURL + '/tree/main/tests/three'} className="inline-flex items-center gap-1 underline underline-offset-4">
           {copy.crystalSource} <ArrowUpRight className="size-4" aria-hidden="true"/>
