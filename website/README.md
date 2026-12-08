@@ -20,6 +20,10 @@ The **Publish benchmarks** workflow runs from the default branch after benchmark
 
 Run `npm test` for the collector, publisher and transaction checks. Run `npm run build`, install Chromium with `npx playwright install chromium`, then run `npm run test:browser` for the production HTTP and browser checks. The browser suite uses its own temporary database and local GitHub responses. `BROWSER_CHANNEL=chrome` uses an installed Chrome. Screenshots are written to `test-results/`. A summary database query emits `benchmark.summary.query` in server logs.
 
+## Google Analytics
+
+Set `NEXT_PUBLIC_GA_MEASUREMENT_ID` in `website/.env.local` and the Vercel Production environment to enable GA4. Localhost sends events in debug mode. Keep Enhanced Measurement off for the web stream because the site sends its own page views and action events. The integration reports Studio and Recap opens, install guide selections, command copies, downloads, and completed video exports. Reported page URLs omit query strings and replace private project and share IDs with fixed route names.
+
 ## Landing animation
 
 The MotionSwift WebAssembly renderer draws the landing animation into a canvas in the browser. Its scene lives in `compositions/hero-scene.js`, and its captions come from the marketing translations. The normal website build copies the WASM renderer into `public/motionswift/`.

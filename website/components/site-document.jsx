@@ -1,5 +1,8 @@
+import {Suspense} from 'react';
 import {Geist, Geist_Mono, Geist_Pixel} from 'next/font/google';
+import GoogleAnalytics from '@/components/google-analytics';
 import {TooltipProvider} from '@/components/ui/tooltip';
+import {analyticsMeasurementId} from '@/lib/analytics.mjs';
 import {defaultLocale} from '@/lib/i18n/routing.mjs';
 import '@/app/site.css';
 
@@ -19,6 +22,9 @@ export default function SiteDocument({children, locale = defaultLocale}) {
   return <html lang={locale} suppressHydrationWarning
     className={`${sans.variable} ${mono.variable} ${pixel.variable} ms-site dark`}>
     <head><script dangerouslySetInnerHTML={{__html: themeScript}}/></head>
-    <body><TooltipProvider delayDuration={150}>{children}</TooltipProvider></body>
+    <body>
+      <TooltipProvider delayDuration={150}>{children}</TooltipProvider>
+      {analyticsMeasurementId && <Suspense fallback={null}><GoogleAnalytics/></Suspense>}
+    </body>
   </html>;
 }
