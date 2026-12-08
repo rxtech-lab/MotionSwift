@@ -15,7 +15,9 @@ export function useFlowcyChat({draftKey,account,onTurn}) {
 
   useEffect(() => {
     if (!draftKey) return;
-    try {setDraft(sessionStorage.getItem(draftKey) || '');} catch {}
+    let stored = '';
+    try {stored = sessionStorage.getItem(draftKey) || '';} catch {}
+    setDraft(stored);
   }, [draftKey]);
 
   useEffect(() => () => controller.current?.abort(), []);

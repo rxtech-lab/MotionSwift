@@ -61,6 +61,38 @@ function sceneStart(project,scene) {
   return project.scenes.slice(0,project.scenes.indexOf(scene)).reduce((sum,clip) => sum+clip.duration,0);
 }
 
+async function checkCalendarTransition(page,seek,project) {
+  const calendar = project.scenes.find(scene => scene.id === 'heatmap');
+  const middle = sceneStart(project,calendar)+Math.floor(calendar.transition.duration/2);
+  // Count full-surface copies while the calendar tiles fade in. This detects
+  // per-tile readbacks independently of browser speed or animation scheduling.
+  await page.evaluate(frame => {
+    const preview = document.querySelector('.ms-video canvas');
+    const slider = document.querySelector('.ms-video-seek');
+    const proto = CanvasRenderingContext2D.prototype;
+    const {getImageData,putImageData} = proto;
+    delete window.calendarTransitionReads;
+    let reads = 0;
+    proto.getImageData = function(...args) {
+      if (args[2] === preview.width && args[3] === preview.height) reads++;
+      return getImageData.apply(this,args);
+    };
+    proto.putImageData = function(...args) {
+      const result = putImageData.apply(this,args);
+      if (this.canvas === preview && slider.valueAsNumber === frame) {
+        proto.getImageData = getImageData;
+        proto.putImageData = putImageData;
+        window.calendarTransitionReads = reads;
+      } else if (this.canvas === preview) reads = 0;
+      return result;
+    };
+  },middle);
+  await seek.fill(String(middle));
+  await page.waitForFunction(() => Number.isInteger(window.calendarTransitionReads));
+  const reads = await page.evaluate(() => window.calendarTransitionReads);
+  assert.ok(reads <= 8,`Expected batched calendar layers, got ${reads} full-frame readbacks`);
+}
+
 function assertExportedCalendar(filename,project,scene) {
   const start = sceneStart(project,scene);
   for (const progress of [.24,.63]) {
@@ -158,6 +190,7 @@ try {
   await page.screenshot({path:path.join(evidence,'sample.png'),fullPage:true});
   await expect(page.getByRole('region',{name:'Flowcy recap assistant'})).toBeVisible();
   await expect(page.getByRole('tablist',{name:'Video scenes'})).toBeVisible();
+  await checkCalendarTransition(page,seek,sample);
 
   const dialog = page.getByRole('dialog');
   await page.getByRole('button',{name:'Customize'}).click();

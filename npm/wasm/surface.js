@@ -134,11 +134,21 @@ export async function openSurface({width, height}, options, base, sample) {
     return layer.color;
   }
 
+  // Keep adjacent Canvas2D layers on the scratch surface until a native draw
+  // needs their pixels underneath it, or the frame is ready to present.
+  let spritesPending = false;
+  function flushSprites() {
+    if (!spritesPending) return;
+    const bytes = ctx.getImageData(0, 0, width, height).data;
+    new Uint8Array(wasm.memory.buffer, wasm.ms_upload(handle), bytes.length).set(bytes);
+    wasm.ms_composite(handle);
+    spritesPending = false;
+  }
+
   async function sprite(layer) {
     const opacity = layer.opacity ?? 1;
     if (opacity <= 0.001) return;
-    ctx.clearRect(0, 0, width, height);
-    ctx.save();
+    if (!spritesPending) ctx.clearRect(0, 0, width, height);
     ctx.globalAlpha = Math.min(1, Math.max(0, opacity));
     if (Array.isArray(layer.clipRect) && layer.clipRect.length === 4) {
       ctx.beginPath();
@@ -188,7 +198,7 @@ export async function openSurface({width, height}, options, base, sample) {
         const url = new URL('PressStart2P-Regular.ttf', base);
         font = new FontFace('MotionSwift Studio Title', 'url(' + JSON.stringify(url.href) + ')');
         try { await font.load(); } catch { throw Error('Could not load font ' + url.pathname); }
-        if (disposed) { ctx.restore(); return; }
+        if (disposed) return;
         document.fonts.add(font);
       }
       if (!layer.font && layer.fontSize === 32 && opacity >= 0.999 && scale === 1 && !rotation && !layer.clipRect && !layer.align && /^[\x20-\x7e]*$/.test(layer.text)) {
@@ -198,7 +208,7 @@ export async function openSurface({width, height}, options, base, sample) {
             const response = await fetch(url,{signal:decoder.signal});
             if (!response.ok) throw Error();
             const packed = new Uint8Array(await response.arrayBuffer());
-            if (disposed) { ctx.restore(); return; }
+            if (disposed) return;
             const address = wasm.ms_font_masks(handle);
             const masks = new Uint8Array(wasm.memory.buffer,address,95*34*34);
             let offset = 0;
@@ -212,7 +222,7 @@ export async function openSurface({width, height}, options, base, sample) {
             masksReady=true;
           } catch { throw Error('Could not load font masks ' + url.pathname); }
         }
-        ctx.restore();
+        flushSprites();
         let x = Math.round(layer.x);
         for (const character of layer.text) {
           wasm.ms_glyph(handle,character.charCodeAt(0),x,Math.round(layer.y),rgb(layer.color));
@@ -228,7 +238,7 @@ export async function openSurface({width, height}, options, base, sample) {
       else ctx.fillText(layer.text, layer.x, layer.y + ascent);
     } else if (layer.kind === 'image') {
       const img = await resolveImage(layer);
-      if (!img || disposed) { ctx.restore(); return; }
+      if (!img || disposed) return;
       const w = layer.width ?? width, h = layer.height ?? height;
       if (layer.radius > 0) {
         roundedRectPath(ctx, layer.x ?? 0, layer.y ?? 0, w, h, layer.radius);
@@ -243,7 +253,7 @@ export async function openSurface({width, height}, options, base, sample) {
       if (!entry) {
         const blob = await options.resolveAsset?.(asset.id);
         if (!blob) throw Error('Missing media ' + asset.name);
-        if (disposed) { ctx.restore(); return; }
+        if (disposed) return;
         const video = document.createElement('video');
         video.muted = true;
         video.playsInline = true;
@@ -268,11 +278,7 @@ export async function openSurface({width, height}, options, base, sample) {
       drawFitted(ctx, video, video.videoWidth || w, video.videoHeight || h,
         layer.x ?? 0, layer.y ?? 0, w, h, layer.fit ?? 'fill');
     }
-    ctx.restore();
-    if (disposed) return;
-    const bytes = ctx.getImageData(0, 0, width, height).data;
-    new Uint8Array(wasm.memory.buffer, wasm.ms_upload(handle), bytes.length).set(bytes);
-    wasm.ms_composite(handle);
+    spritesPending = true;
   }
 
   function isFastRect(layer) {
@@ -284,13 +290,21 @@ export async function openSurface({width, height}, options, base, sample) {
     if (token !== serial || disposed) return false;
     const snapshot = await sample(number);
     if (token !== serial || disposed) return false;
+    spritesPending = false;
     if (options.transparentBackground) wasm.ms_clear_transparent(handle);
     else wasm.ms_clear(handle, rgb(snapshot.background));
     for (const layer of snapshot.layers) {
-      if (isFastRect(layer)) wasm.ms_rect(handle, layer.x, layer.y, layer.width, layer.height, layer.radius ?? 0, rgb(layer.color));
-      else await sprite(layer);
+      if (isFastRect(layer)) {
+        flushSprites();
+        wasm.ms_rect(handle, layer.x, layer.y, layer.width, layer.height, layer.radius ?? 0, rgb(layer.color));
+      } else {
+        ctx.save();
+        try { await sprite(layer); }
+        finally { ctx.restore(); }
+      }
       if (token !== serial || disposed) return false;
     }
+    flushSprites();
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     const pixels = new Uint8ClampedArray(wasm.memory.buffer, wasm.ms_pixels(handle), width * height * 4);

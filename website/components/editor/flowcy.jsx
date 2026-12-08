@@ -30,7 +30,7 @@ export default function Flowcy({session,scene,onApplied}) {
   function openChat(id) {
     if(chat.isRunning()) return;
     session.openChat(id,Boolean(chat.draft));
-    chat.setDraft('');chat.setIssue('');
+    chat.setIssue('');
   }
 
   const conversation=turns.map((turn,i)=><Turn key={chatId+':'+i} turn={turn} animate={turn===animatedTurn}/>);
