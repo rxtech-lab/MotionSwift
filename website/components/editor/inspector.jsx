@@ -1,6 +1,6 @@
 'use client';
 import {useState} from 'react';
-import {Film,Plus,Settings2,Shapes,Type} from 'lucide-react';
+import {FileCode,Film,Plus,Settings2,Shapes,Type} from 'lucide-react';
 import {LayerProperties} from './properties';
 import {Dialog} from './shell';
 import {useLocale} from '@/components/locale';
@@ -17,6 +17,7 @@ export default function Inspector({project,scene,layer,select,selectScene,open})
         <button className="ms-tool" aria-label={copy.addScene} title={copy.addScene} onClick={()=>open('addScene')}><Plus size={14}/></button></div>
         <div className="ms-scene-row"><select aria-label={copy.scene} value={scene.id} onChange={e=>selectScene(e.target.value)}>
           {project.scenes.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>
+          <button className="ms-tool" aria-label={copy.sourceFiles} title={copy.sourceFiles} onClick={()=>open('source')}><FileCode size={14}/></button>
           <button className="ms-tool" aria-label={copy.sceneSettings} title={copy.sceneSettings} onClick={()=>open('scene')}><Settings2 size={14}/></button></div>
       </section>
       <section className="ms-section"><div className="ms-section-head"><h3>{copy.layers}</h3>

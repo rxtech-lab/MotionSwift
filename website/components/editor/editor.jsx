@@ -13,6 +13,7 @@ import Timeline from './timeline';
 import Preview from './preview';
 import ShowcasePreview from './showcase-preview';
 import {CameraDialog} from './showcase-camera';
+import SourceDialog from './source-dialog';
 import {Resizer,usePanelLayout} from './resizer';
 import {SiteMenu} from '@/components/landing/site-header';
 import {localizedPath} from '@/lib/i18n/routing.mjs';
@@ -261,12 +262,13 @@ function Workspace({session}) {
           reorder={reorderLayer} openLayer={open} trimLayer={trimLayer}/>
       </div>
       {!hidden.right && <Resizer edge="right" label={copy.resizeChat} value={sizes.right} onResize={v=>resize('right',v)} onReset={()=>resetSize('right')}/>}
-      <Flowcy key={project.id} session={session} scene={scene} onApplied={id=>{stop();if(id)select(id);}}/>
+      <Flowcy key={project.id} session={session} scene={scene} onApplied={()=>{stop();select(null);setEditingText(null);}}/>
     </div>
     {(status==='error' || status==='conflict') && <div className="ms-notice" role="alert">{session.error}
       <button onClick={()=>status==='conflict'?open('copy'):session.retry()}>{status==='conflict'?copy.saveCopy:copy.retrySave}</button></div>}
     {notice && status!=='error' && status!=='conflict' && <div className="ms-notice" role="status">{notice}</div>}
     {modal?.mode === 'export' ? <ExportDialog session={session} close={close}/>
+      : modal?.mode === 'source' ? <SourceDialog project={project} scene={modal.scene} close={close}/>
       : modal?.mode === 'camera' ? <CameraDialog session={session} scene={modal.scene} layer={modal.layer}
           camera={modal.camera} timelineFrame={modal.timelineFrame} close={close} notify={setNotice}/>
       : modal?.mode === 'property' ? <PropertyDialog session={session} scene={modal.scene} layer={modal.layer}

@@ -1,7 +1,7 @@
 import {assetBase} from './asset-base.js';
 import {createFileLayout} from './file-layout.js';
 import {openSurface} from './surface.js';
-import {frameWorker} from './worker.js';
+import {frameWorker,isolatedFrameWorker} from './worker.js';
 
 const sourceFile = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 function resolveEntry(files, entry) {
@@ -24,21 +24,20 @@ function resolveEntry(files, entry) {
   throw Error('Pass entry to select a source file or provide one root index file');
 }
 
-export async function loadFiles(files, options = {}) {
+export async function compileFiles(files, options = {}) {
   const entry = resolveEntry(files, options.entry);
   const {signal} = options;
   signal?.throwIfAborted();
   const base = new URL(options.assetBase ?? assetBase, document.baseURI);
-  const worker = frameWorker(new URL('files-worker.js', base));
-  let surface, layout;
+  const url = new URL('files-worker.js', base);
+  const worker = options.isolated ? await isolatedFrameWorker(url,signal) : frameWorker(url);
   function release() {
     signal?.removeEventListener('abort', release);
     worker.release();
-    surface?.release();
-    layout?.release();
   }
   signal?.addEventListener('abort', release, {once:true});
   try {
+    signal?.throwIfAborted();
     const compositions = await worker.request({files, entry});
     if (!compositions.length) throw Error('Entry registered no compositions: ' + entry);
     const composition = options.composition === undefined ? compositions[0] : compositions.find(item => item.id === options.composition);
@@ -47,12 +46,35 @@ export async function loadFiles(files, options = {}) {
     if (![width, height, durationInFrames].every(n => Number.isSafeInteger(n) && n > 0) ||
         width * height > 4194304 || !Number.isFinite(fps) || fps <= 0) throw Error('Invalid composition dimensions or timing: ' + composition.id);
 
-    async function sample(frame) {
+    function sampleFrame(frame) {
       if (!Number.isInteger(frame) || frame < 0 || frame >= durationInFrames) throw RangeError('Frame outside composition: ' + frame);
-      const nodes = await worker.request({composition:composition.id, frame});
-      return {frame, background:'#000000', layers:layout.layout(nodes)};
+      return worker.request({composition:composition.id, frame});
     }
-    surface = await openSurface(composition, options, base, sample);
+    signal?.throwIfAborted();
+    return {composition, compositions, sampleFrame, release};
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
+
+export async function loadFiles(files, options = {}) {
+  const compiled = await compileFiles(files, options);
+  const {composition,compositions} = compiled;
+  const {signal} = options;
+  const base = new URL(options.assetBase ?? assetBase, document.baseURI);
+  let surface, layout;
+  function release() {
+    signal?.removeEventListener('abort', release);
+    compiled.release();
+    surface?.release();
+    layout?.release();
+  }
+  signal?.addEventListener('abort', release, {once:true});
+  try {
+    surface = await openSurface(composition, options, base, async frame => ({
+      frame, background:'#000000', layers:layout.layout(await compiled.sampleFrame(frame)),
+    }));
     signal?.throwIfAborted();
     layout = createFileLayout(composition);
     return {composition, compositions, renderFrame:surface.renderFrame, release};

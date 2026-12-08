@@ -5,7 +5,7 @@ import '@/app/site.css';
 
 const sans = Geist({subsets: ['latin'], variable: '--font-geist-sans'});
 const mono = Geist_Mono({subsets: ['latin'], variable: '--font-geist-mono'});
-const pixel = Geist_Pixel({subsets: ['latin'], variable: '--font-geist-pixel'});
+const pixel = Geist_Pixel({subsets: ['latin'], variable: '--font-geist-pixel', adjustFontFallback: false});
 
 const themeScript = `(function(){try{var t=localStorage.getItem('motionswift-theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.classList.toggle('dark',t==='dark')}catch(e){}})()`;
 

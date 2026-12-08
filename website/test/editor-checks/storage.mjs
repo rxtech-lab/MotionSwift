@@ -48,7 +48,11 @@ export async function debounceChecks(p,site) {
   await draw(p,24);
   await expect(p.locator('[data-save]')).toHaveAttribute('data-save','saving');
   await p.getByRole('link',{name:'Back to gallery'}).click();
-  await p.getByRole('link',{name:'Open Saved before leaving'}).click();
+  const reopened = p.getByRole('link',{name:'Open Saved before leaving'});
+  await expect(reopened).toBeVisible();
+  // The save was flushed while time was paused. Let the reopened page hydrate on its own clock.
+  await p.clock.resume();
+  await reopened.click();
   await expect(p).toHaveURL(url);
   await expect(p.getByRole('slider',{name:'Playhead'})).toHaveValue('24');
   assert.equal((await record(p)).name,'Saved before leaving');

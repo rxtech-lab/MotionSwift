@@ -68,6 +68,14 @@ const previewSample = canvas => canvas.evaluate(source => {
   return Array.from(ctx.getImageData(0,0,sample.width,sample.height).data);
 });
 
+export async function sourceExportCheck(page) {
+  const panel = await dialog(page,'Export video');
+  const link = await downloadVideo(page,panel,{width:640,height:360,fps:30,seconds:3});
+  const [first,later] = await sampleVideo(link,{x:300,y:200,width:1,height:1,time:1.5});
+  assert.ok(first[2]>first[0]+20 && later[0]>later[2]+50,'Source-based export follows the changed Remotion frame');
+  await panel.getByRole('button',{name:'Close dialog'}).click();
+}
+
 export async function crystalOrbitChecks(page,site) {
   await page.goto(site+'/examples');
   await page.getByRole('link',{name:'Edit Crystal Orbit in Studio',exact:true}).click();

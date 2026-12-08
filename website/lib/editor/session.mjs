@@ -11,7 +11,8 @@ const HISTORY_LIMIT = 80;
 export class EditorSession {
   #saveTimer = null;
 
-  constructor(project, blobs, commit) {
+  constructor(snapshot, blobs, commit) {
+    const {chatId='', previousChats=[], conversation, receipts, lastToolTurn, ...project}=snapshot;
     this.project = project;
     this.repaired = false;
     const frames = totalFrames(project);
@@ -30,8 +31,10 @@ export class EditorSession {
     this.listeners = new Set();
     this.pending = null;
     this.writing = null;
-    this.receipts = new Map(project.receipts ?? []);
-    this.conversation = project.conversation ?? (project.lastToolTurn ? [{messages:project.lastToolTurn}] : []);
+    this.receipts = new Map(receipts);
+    this.chatId = chatId;
+    this.previousChats = previousChats;
+    this.conversation = conversation ?? (lastToolTurn ? [{messages:lastToolTurn}] : []);
   }
   subscribe = listener => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
   resolveAsset = async id => {
@@ -118,8 +121,21 @@ export class EditorSession {
     this.accept(next);
     return true;
   }
-  finishTurn(messages, appliedIds, next) {
-    const turns = [...this.conversation, {messages, appliedIds}].slice(-32);
+  openChat(id, hasDraft) {
+    const chat = id === null ? {id:crypto.randomUUID(), conversation:[]} : this.previousChats.find(item => item.id === id);
+    if (!chat) return;
+    const previous = this.previousChats.filter(item => item.id !== chat.id);
+    if (this.conversation.length || hasDraft) {
+      previous.unshift({id:this.chatId, conversation:this.conversation, receipts:[...this.receipts]});
+    }
+    this.previousChats = previous;
+    this.chatId = chat.id;
+    this.conversation = chat.conversation;
+    this.receipts = new Map(chat.receipts);
+    this.schedule();
+  }
+  finishTurn(messages, appliedIds, next, usage) {
+    const turns = [...this.conversation, {messages, appliedIds, usage}].slice(-32);
     while (turns.length > 1 && JSON.stringify(turns).length > 180000) turns.shift();
     this.conversation = turns;
     if (next) this.accept(next);
@@ -170,7 +186,8 @@ export class EditorSession {
     this.accept(next);
   }
   schedule({immediate = false, playheadOnly = false} = {}) {
-    const snapshot = {...this.project,receipts:[...this.receipts],conversation:this.conversation};
+    const snapshot = {...this.project,receipts:[...this.receipts],chatId:this.chatId,
+      conversation:this.conversation,previousChats:this.previousChats};
     const projectChanged = !playheadOnly || this.pending?.projectChanged === true;
     this.pending = {snapshot,projectChanged};
     if (this.hasPendingSave) {

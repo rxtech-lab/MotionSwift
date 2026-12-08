@@ -80,6 +80,8 @@ The default entry is a single root-level `index` module, or the only source modu
 
 File maps execute as trusted application code in a same-origin worker. Its content security policy must allow runtime JavaScript compilation (`'unsafe-eval'`). Imports resolve against the map and bundled vendor modules. The browser surface currently paints synchronous compositions with opaque sRGB rectangles, uniform rounded corners, and single-line text. Browser layout handles nested flex and absolutely positioned elements. Media, SVG, 3D, transforms and wrapped text require other rendering paths.
 
+Pass `isolated: true` to compile user-supplied files in an opaque-origin worker with network access disabled. `compileFiles(files, options)` exposes `sampleFrame(frame)` for applications that need the structured host tree for their own preview. The returned tree contains source-controlled data. Validate allowed elements, styles and asset references before rendering it. Call `release()` when the composition is no longer needed.
+
 ### Studio project documents
 
 In a client component after mount, load a personal copy and render an integer frame.

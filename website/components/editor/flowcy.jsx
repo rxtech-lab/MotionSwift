@@ -1,9 +1,10 @@
 'use client';
-import {useCallback,useEffect,useRef,useState} from 'react';
-import {ArrowUp, ChevronDown, Cpu, MessageSquare, Square} from 'lucide-react';
-import {ChangeRows,Turn} from './conversation';
+import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {ArrowUp, ChevronDown, Cpu, MessageSquare, Plus, Square} from 'lucide-react';
+import {ToolRows,Turn} from './conversation';
 import Usage,{usageWindows,usageTime} from './usage';
 import AssistantMarkdown from './markdown';
+import {Dialog} from './shell';
 import {sendTurn} from '../../lib/editor/chat.mjs';
 import {formatMessage} from '@/lib/i18n/messages.mjs';
 import {localizedPath} from '@/lib/i18n/routing.mjs';
@@ -29,7 +30,8 @@ function errorText(error, copy, locale) {
 }
 export default function Flowcy({session,scene,onApplied}) {
   const {locale, copy:{flowcy:copy,cancel}} = useLocale();
-  const key='motionswift.draft.'+session.project.id;
+  const {chatId,conversation:turns,previousChats}=session;
+  const key='motionswift.draft.'+session.project.id+(chatId ? '.'+chatId : '');
   const [draft,setDraft]=useState('');
   const [account,setAccount]=useState('loading');
   const [meters,setMeters]=useState([]);
@@ -37,8 +39,9 @@ export default function Flowcy({session,scene,onApplied}) {
   const [model,setModel]=useState('');
   const [issue,setIssue]=useState('');
   const [sending,setSending]=useState('');
-  const transcript=useRef(null), follow=useRef(true), promptInput=useRef(null);
-  const turns=session.conversation;
+  const [animatedTurn,setAnimatedTurn]=useState(null);
+  const [chatDialog,setChatDialog]=useState(false);
+  const transcript=useRef(null), positionedChat=useRef(null), promptInput=useRef(null);
   const [partial,setPartial]=useState('');
   const [proposal,setProposal]=useState([]);
   const [busy,setBusy]=useState(false);
@@ -64,26 +67,39 @@ export default function Flowcy({session,scene,onApplied}) {
   },[]);
   useEffect(()=>{
     try {setDraft(sessionStorage.getItem(key) || '');} catch {}
+  },[key]);
+  useEffect(()=>{
     if(new URL(location.href).searchParams.get('account')==='unavailable') setIssue(copy.signInUnavailable);
     refresh();window.addEventListener('focus',refresh);
     return ()=>{lookup.current++;controller.current?.abort();window.removeEventListener('focus',refresh);};
-  },[key,refresh,copy.signInUnavailable]);
-  useEffect(()=>{
+  },[refresh,copy.signInUnavailable]);
+  useLayoutEffect(()=>{
+    if(!sending && positionedChat.current===chatId) return;
+    positionedChat.current=chatId;
     const node=transcript.current;
-    if(node && follow.current) node.scrollTop=node.scrollHeight;
-  },[turns,sending,partial,proposal]);
+    const {firstElementChild:first,lastElementChild:last}=node;
+    node.scrollTop=first ? last.offsetTop-first.offsetTop : 0;
+  },[chatId,sending]);
   function selectModel(value){setModel(value);try{localStorage.setItem('motionswift.flowcy.model',value);}catch{}}
   function change(value){setDraft(value);try{sessionStorage.setItem(key,value);}catch{}}
+  function openChat(id) {
+    if(controller.current) return;
+    session.openChat(id,Boolean(draft));
+    setDraft('');setIssue('');setChatDialog(false);
+    requestAnimationFrame(()=>promptInput.current?.focus({preventScroll:true}));
+  }
   async function submit(event) {
     event.preventDefault();
     if(controller.current || !draft.trim() || account!=='ready') return;
     const request=new AbortController();
     const prompt=draft.trim();
-    controller.current=request;follow.current=true;setSending(prompt);setBusy(true);setIssue('');setPartial('');
+    controller.current=request;setSending(prompt);setBusy(true);setIssue('');setPartial('');
     try{
-      const result=await sendTurn({session,scene,prompt,history:turns.slice(-8).flatMap(turn=>turn.messages),modelId:model,onText:setPartial,onProposal:setProposal,signal:request.signal});
+      const result=await sendTurn({session,scene,prompt,history:turns.slice(-8).flatMap(turn=>turn.messages),modelId:model,
+        onText:setPartial,onProposal:setProposal,editedReply:copy.sourceApplied,signal:request.signal});
       change('');
-      if(result.operations.length) onApplied(result.operations.findLast(op=>op.layerId)?.layerId);
+      setAnimatedTurn(session.conversation.at(-1));
+      if(result.changed.length) onApplied();
     }catch(e){
       setIssue(request.signal.aborted?copy.cancelled:e.detail?errorText(e.detail,copy,locale):e.message);
     }finally{controller.current=null;setBusy(false);setSending('');setPartial('');setProposal([]);refresh();requestAnimationFrame(()=>promptInput.current?.focus({preventScroll:true}));}
@@ -95,13 +111,18 @@ export default function Flowcy({session,scene,onApplied}) {
     catch{tab?.close();setIssue(copy.checkoutUnavailable);refresh();}
   }
   return <aside className="ms-chat" aria-label={copy.chat}>
-    <header className="ms-panel-head ms-chat-head"><MessageSquare size={17} aria-hidden="true"/><h2>Flowcy</h2><Usage meters={meters}/></header>
-    <div className="ms-conversation" ref={transcript} role="log" aria-label={copy.conversation} aria-live="polite"
-      onScroll={e=>{const node=e.currentTarget; follow.current=node.scrollHeight-node.scrollTop-node.clientHeight<64;}}>
+    <header className="ms-panel-head ms-chat-head"><MessageSquare size={17} aria-hidden="true"/><h2>Flowcy</h2>
+      <div className="ms-chat-actions"><Usage meters={meters}/>
+        <button type="button" className="ms-new-chat" title={copy.newChat} aria-label={copy.newChat}
+          aria-haspopup="dialog" disabled={busy} onClick={()=>setChatDialog(true)}><Plus size={16} aria-hidden="true"/></button>
+      </div>
+    </header>
+    <div className="ms-conversation" ref={transcript} role="log" aria-label={copy.conversation} aria-live="polite">
       {!turns.length && !busy && <div className="ms-chat-empty"><h3>{copy.ask}</h3><p>{copy.describe}</p></div>}
-      {turns.map((turn,i)=><Turn key={i} turn={turn}/>)}
+      {turns.map((turn,i)=><Turn key={chatId+':'+i} turn={turn} animate={turn===animatedTurn}/>)}
       {busy && <article className="ms-turn"><p className="ms-user-prompt" aria-label={copy.you}>{sending}</p>
-        {partial?<AssistantMarkdown text={partial}/>:<p className="ms-answer ms-thinking">{copy.thinking}</p>}<ChangeRows operations={proposal} pending/></article>}
+        <ToolRows calls={proposal} pending animate/>
+        {partial?<AssistantMarkdown text={partial}/>:<p className="ms-answer ms-thinking">{copy.thinking}</p>}</article>}
     </div>
     <div className="ms-chat-footer">
       {issue && <p className="ms-chat-error" role="alert">{issue}</p>}
@@ -120,5 +141,14 @@ export default function Flowcy({session,scene,onApplied}) {
         </div>
       </form>
     </div>
+    {chatDialog && <Dialog title={copy.chats} onClose={()=>setChatDialog(false)}>
+      <button type="button" className="ms-primary" onClick={()=>openChat(null)}><Plus size={16} aria-hidden="true"/>{copy.newChat}</button>
+      {!!previousChats.length && <ul className="ms-previous-chats" aria-label={copy.previousChats}>
+        {previousChats.map(chat=>{
+          const firstPrompt=chat.conversation[0]?.messages.find(message=>message.role==='user')?.content;
+          return <li key={chat.id}><button type="button" onClick={()=>openChat(chat.id)}><span>{firstPrompt || copy.untitledChat}</span></button></li>;
+        })}
+      </ul>}
+    </Dialog>}
   </aside>;
 }

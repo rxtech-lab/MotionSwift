@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
 import {browserRuntime} from '../../scripts/browser-runtime.mjs';
-import {loadPortable} from '../../tests/tools/portable.mjs';
+import {loadPortable,vendorInfo} from '../../tests/tools/portable.mjs';
 
 const source = new URL('../../Examples/MotionShowcase/OpenSource/', import.meta.url);
 const three = new URL('../../tests/three/src/', import.meta.url);
@@ -52,6 +52,26 @@ examples.push({...crystalOrbit, title:'Crystal Orbit', author:'MotionSwift', pre
 await fs.writeFile(new URL('catalog.json', output), JSON.stringify(examples));
 const styles = {};
 const timelines = new Map();
+const vendor = vendorInfo().specifiers;
+
+async function writeSourceTemplate(item) {
+  const prefix = item.id === crystalOrbit.id ? 'three/' : '';
+  const root = files[prefix+'Root.tsx'];
+  const registration = root.match(/<Composition\b[\s\S]*?\/>/g)?.find(tag => tag.includes(`id="${item.id}"`));
+  if (!registration) throw Error('Missing source composition ' + item.id);
+  const identifiers = new Set(registration.match(/\b\w+\b/g));
+  const imports = root.match(/^import\s+[^;]+;/gm).filter(line =>
+    line.split(/\s+from\s+/)[0].match(/\b\w+\b/g).some(name => identifiers.has(name)) && !line.includes('"remotion"') && !line.includes("'remotion'"));
+  const entry = prefix+'index.tsx';
+  const inputs = {...files,
+    'three/scenes/camera.tsx':files['three/scenes/fixture-camera.tsx'],
+    [entry]:["import React from 'react';", "import {Composition, registerRoot} from 'remotion';", ...imports,
+      `registerRoot(() => (${registration}));`].join('\n'),
+  };
+  const {modules} = JSON.parse(portable.compile(JSON.stringify({files:inputs,entry,vendor})));
+  const sources = Object.fromEntries(Object.keys(modules).filter(name => Object.hasOwn(inputs,name)).map(name => [name,inputs[name]]));
+  await fs.writeFile(new URL(item.id+'-source.json',output),JSON.stringify({entry,composition:item.id,files:sources}));
+}
 
 function indexStyles(stamp, resolved) {
   if (!stamp || Object.hasOwn(styles, stamp)) return;
@@ -83,6 +103,7 @@ function indexStyles(stamp, resolved) {
 }
 
 for (const item of examples) {
+  await writeSourceTemplate(item);
   const {tree} = worker.showcaseFrame(item.id, item.previewFrame);
   const layers = [];
   function visit(node, parent) {

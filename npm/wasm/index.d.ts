@@ -67,7 +67,24 @@ export interface FileOptions {
   composition?: string;
   assetBase?: string;
   signal?: AbortSignal;
+  isolated?: boolean;
 }
+export interface SourceNode {
+  path: string;
+  type: string;
+  text: string | null;
+  src: string | null;
+  source: string | null;
+  style: Record<string, string | number | null>;
+  children: SourceNode[];
+}
+export interface CompiledFiles {
+  composition: Composition;
+  compositions: Composition[];
+  sampleFrame(frame: number): Promise<SourceNode[]>;
+  release(): void;
+}
+export function compileFiles(files: SourceFiles, options?: FileOptions): Promise<CompiledFiles>;
 export type FrameLayer = {
   id: string;
   name: string;

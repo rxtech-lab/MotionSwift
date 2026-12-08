@@ -1,4 +1,5 @@
 import {showcasePaintLayers,showcasePosition,showcaseRuntime,visible} from './showcase-frame.mjs';
+import {openSceneSource} from './sources.mjs';
 
 function waitFor(target, event, start, signal, errorMessage) {
   return new Promise((resolve, reject) => {
@@ -68,6 +69,7 @@ async function drawComposition(context, tree, width, height, renderThree) {
 
 export function showcaseExportRenderer(project, resolveAsset, signal) {
   const media = new Map();
+  const sources = new Map();
   let worker, three;
 
   async function videoFrame(layer, time) {
@@ -101,7 +103,10 @@ export function showcaseExportRenderer(project, resolveAsset, signal) {
       context.fillRect(0, 0, canvas.width, canvas.height);
       const base = scene.layers.find(layer => layer.kind === 'composition');
       let tree;
-      if (visible(base, frame)) {
+      if (visible(base,frame) && scene.source) {
+        if (!sources.has(scene.id)) sources.set(scene.id,await openSceneSource(scene.source,signal));
+        tree = await sources.get(scene.id).sample(frame-base.from);
+      } else if (visible(base, frame)) {
         worker ??= new Worker(showcaseRuntime);
         const request = {composition:scene.composition, frame:frame-base.from, cameraKeys:base.cameraKeys};
         const {data} = await waitFor(worker, 'message', () => worker.postMessage(request), signal, 'Could not load the showcase renderer');
@@ -133,6 +138,7 @@ export function showcaseExportRenderer(project, resolveAsset, signal) {
     release() {
       worker?.terminate();
       three?.release();
+      for (const source of sources.values()) source.release();
       for (const {video,url} of media.values()) {
         video.removeAttribute('src');
         video.load();

@@ -67,38 +67,73 @@ export async function flowcyFixture() {
         {key:'agent_cost_7d',used:202,limit:null},{key:'agent_cost_30d',used:0,limit:0}];
       return json({unit:'micro_usd',meters:rows.filter((_,i)=>!(state.meter==='missing' && i===0)).map(m=>({...m,resetsAt:reset,remaining:12345}))});
     }
-    if(url.pathname==='/api/v1/agent/chat') {
+    const completions=url.pathname==='/api/v1/chat/completions';
+    if(completions || url.pathname==='/api/v1/agent/chat') {
+      if(completions && state.mode==='legacy-upstream') return json({},404);
       const turn=JSON.parse(body);
       state.turns.push(turn);
-      if(state.mode==='allowance' || state.mode==='general') return json({code:'allowance_insufficient',error:'Raw billing error',
+      const reject=({error,code,...details},status,headers)=>json(completions ? {error:{message:error,code}} : {error,code,...details},status,headers);
+      if(state.mode==='allowance' || state.mode==='general') return reject({code:'allowance_insufficient',error:'Raw billing error',
         ...(state.mode==='allowance'?{window:'5h',resetsAt:reset}:{}),amount:800000},429);
-      if(state.mode==='rate') return json({code:'rate_limited',error:'Raw billing error'},429,{'retry-after':'12'});
-      if(state.mode==='legacy-tools') return json({error:'Invalid chat request'},400);
-      if(state.mode==='unavailable-model') return json({error:'Agent model is not available'},403);
-      if(state.mode==='too-large') return json({error:'Request too large'},413);
-      if(state.mode==='admission-outage') return json({code:'admission_unavailable',error:'Raw billing error'},503);
-      res.writeHead(200,{'content-type':'application/x-ndjson'});
-      const event=e=>res.write(JSON.stringify(e)+'\n');
-      const {scene:context,correction}=JSON.parse(turn.messages.at(-1).content);
-      const ops=[{op:'create_text',sceneId:context.scene.id,layerId:'local-title',text:'Opening Title',from:0,duration:60,x:52,y:130,entrance:'rise'}];
-      const edit={type:'tool-call',id:'create-title',name:'apply_scene_edit',arguments:{operations:ops}};
-      if(state.mode==='duplicate') {
-        ops[0].sceneId='opening-scene';
-        ops.unshift({op:'create_scene',sceneId:'opening-scene',name:'Opening',duration:90});
+      if(state.mode==='rate') return reject({code:'rate_limited',error:'Raw billing error'},429,{'retry-after':'12'});
+      if(state.mode==='legacy-tools') return reject({error:'Invalid chat request'},400);
+      if(state.mode==='unavailable-model') return reject({error:'Agent model is not available'},403);
+      if(state.mode==='too-large') return reject({error:'Request too large'},413);
+      if(state.mode==='admission-outage') return reject({code:'admission_unavailable',error:'Raw billing error'},503);
+      res.writeHead(200,{'content-type':completions?'text/event-stream':'application/x-ndjson'});
+      let toolIndex=0;
+      const data=value=>res.write('data: '+JSON.stringify(value)+'\n\n');
+      const choice=(delta,reason=null)=>data({choices:[{index:0,delta,finish_reason:reason}],usage:null});
+      function event(e) {
+        if(!completions) {res.write(JSON.stringify(e)+'\n');return;}
+        if(e.type==='text') choice({content:e.text});
+        if(e.type==='tool-call') choice({tool_calls:[{index:toolIndex++,id:e.id,type:'function',
+          function:{name:e.name,arguments:JSON.stringify(e.arguments)}}]});
+        if(e.type==='error') data({error:{message:e.error}});
+        if(e.type==='finish') {
+          choice({},toolIndex?'tool_calls':'stop');
+          data({choices:[],usage:{prompt_tokens:1234,completion_tokens:56,total_tokens:1290,details:'fixture-only'}});
+          res.write('data: [DONE]\n\n');
+        }
       }
-      if(state.mode==='hello-world') {
-        const layerId=context.scene.layers.find(layer=>layer.kind==='text').id;
-        edit.id=correction?'hello-world':'invalid-hello-world';
-        ops.splice(0,1,{op:'set_text',layerId,text:'Hello World'},correction
-          ? {op:'set_entrance',layerId,entrance:'rise'} : {op:'replace_scene',sceneId:context.scene.id});
+      if(completions) choice({role:'assistant'});
+      const finish=message=>event({type:'tool-call',id:'finish-change',name:'finish',arguments:{message}});
+      const edit=(id,files)=>({type:'tool-call',id,name:'edit_remotion_files',arguments:{files}});
+      if(turn.tools.length===1) {
+        if(state.mode==='summary-error') event({type:'error'});
+        else {finish('I compiled the updated Remotion files.');event({type:'finish'});}
+        res.end();return;
       }
-      if(state.mode==='invalid'){edit.id='invalid';ops[0].layerId='another';ops.push({op:'set_text',layerId:'absent',text:'Invalid'});}
-      if(state.mode==='manual'){edit.id='manual';ops[0].layerId='late';}
-      if(state.mode==='interrupt' || state.mode==='terminal'){edit.id='incomplete';ops[0].layerId='pending';}
-      if(state.mode==='confirm'){event({type:'text',text:'The edit is saved.'});}
-      else {event({type:'text',text:'Add an opening title with a rising entrance.'});event(edit);}
+      const {source:current,correction}=JSON.parse(turn.messages.at(-1).content);
+      if(state.mode==='confirm' || state.mode==='legacy-upstream') {
+        event({type:'text',text:'The edit is saved.'});
+      } else if(state.mode==='hello-world' || state.mode==='new-chat-edit' || state.mode==='summary-error') {
+        const path='RenderComp/BokehCircles.tsx';
+        const text=state.mode==='hello-world'?'Hello World':state.mode==='new-chat-edit'?'Opening in a new chat':'Fallback title';
+        const source=state.mode==='hello-world' && !correction ? 'const = ;'
+          : current.files[path].replace(/label: "[^"]*"/,`label: "${text}"`);
+        event(edit(state.mode==='summary-error'?'fallback-source':'hello-world',[{path,source}]));
+        if(state.mode==='new-chat-edit') finish('The scene change is ready.');
+      } else if(state.mode==='invalid' || state.mode==='invalid-finish') {
+        event(edit('invalid',[{path:current.entry,source:'const = ;'}]));
+        if(state.mode==='invalid-finish') finish('The scene change is ready.');
+      } else {
+        const entry=`import {Composition, registerRoot} from 'remotion'; import {Scene} from './Scene';
+          registerRoot(() => <Composition id="Scene" component={Scene} width={640} height={360} fps={30} durationInFrames={150} />);`;
+        const scene=`import {AbsoluteFill, useCurrentFrame} from 'remotion'; import {title} from './title';
+          export function Scene() { const frame=useCurrentFrame(); return <AbsoluteFill style={{backgroundColor:'#132923',color:'#ffffff',
+            justifyContent:'center',alignItems:'center'}}><div style={{transform:'translateY('+Math.max(0,40-frame)+'px)'}}>{title}</div></AbsoluteFill>; }`;
+        const main=edit('create-title',[{path:'index.tsx',source:entry},{path:'Scene.tsx',source:scene}]);
+        event(main);
+        event(edit('title-module',[{path:'title.ts',source:'export const title = "Opening Title";'}]));
+        if(state.mode==='duplicate') {
+          event(main);
+          finish('The opening title now rises into view.');
+          event({type:'text',text:'Unexpected continuation'});
+          event(edit('late-edit',[{path:'title.ts',source:'export const title = "Late rename";'}]));
+        }
+      }
       if(state.mode==='manual') await new Promise(resolve=>{state.release=resolve;});
-      if(state.mode==='duplicate') event(edit);
       if(state.mode==='terminal') event({type:'error',error:'Raw billing error'});
       else if(state.mode!=='interrupt') event({type:'finish'});
       if(state.mode==='late-error') event({type:'error'});

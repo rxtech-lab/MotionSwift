@@ -27,37 +27,6 @@ const operations = [
   operation('remove_layer',{layerId:id}),
 ];
 
-function batchSchema(items) {
-  return {type:'object', additionalProperties:false, required:['operations'], properties:{
-    operations:{type:'array', minItems:1, maxItems:32, items},
-  }};
-}
-
-export const editTool = {kind:'custom', name:'apply_scene_edit',
-  description:'Apply one atomic batch of local scene edits. Frame bounds are inclusive at the start and exclusive at the end. Use the supplied IDs. Choose fresh IDs for new scenes and layers. Omit expression-driven coordinates.',
-  inputSchema:batchSchema({oneOf:operations})};
-
-const operationNames = operations.map(({properties}) => properties.op.const);
-const operationFields = Object.assign({}, ...operations.map(({properties}) => properties));
-
-// Give the model a flat schema with an explicit operation enum. Studio checks each operation's fields.
-export const flowcyEditTool = {
-  ...editTool,
-  description:[
-    editTool.description,
-    'Set op to one of the exact names below. Include only the fields listed for that operation.',
-    ...operations.map(({properties, required}) => {
-      const fields = Object.keys(properties).filter(key => key !== 'op')
-        .map(key => required.includes(key) ? key : key + ' (optional)');
-      return properties.op.const + ' uses ' + fields.join(', ') + '.';
-    }),
-    'Use set_text for an existing title. Use create_text to add a title and choose entrance "rise" to animate it.',
-  ].join('\n'),
-  inputSchema:batchSchema({type:'object', additionalProperties:false, required:['op'], properties:{
-    ...operationFields, op:{type:'string', enum:operationNames},
-  }}),
-};
-
 function checkInput(input, schema) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('Invalid edit');
   if (Object.keys(input).some(key => !Object.hasOwn(schema.properties,key))) throw Error('Unknown edit property');
@@ -77,11 +46,6 @@ function checkOperation(change) {
   const schema = operations.find(s => s.properties.op.const === change?.op);
   if (!schema) throw Error('Unsupported scene operation');
   checkInput(change,schema);
-}
-
-export function isSceneOperation(change) {
-  try { checkOperation(change); return true; }
-  catch { return false; }
 }
 
 function inside(scene, from, length) {

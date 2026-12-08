@@ -108,6 +108,19 @@ try {
     });
     assert.deepEqual(direct, {ids:['Red','Blue'], skipped:false, frame:1, color:'#0000ff',
       bounds:'Frame outside composition: 2', afterAbort:false});
+    const isolated = await page.evaluate(async () => {
+      const files = {'index.tsx': `import {AbsoluteFill, Composition, registerRoot} from 'remotion';
+        if (self.origin !== 'null') throw Error('Expected an opaque origin');
+        function Scene() {return <AbsoluteFill style={{backgroundColor:'#112233'}} />;}
+        registerRoot(() => <Composition id="Isolated" component={Scene} width={24} height={24} fps={24} durationInFrames={2} />);`};
+      const renderer = await window.loadMotionFiles(files, {isolated:true});
+      try {
+        const canvas = document.createElement('canvas');
+        const snapshot = await renderer.renderFrame(canvas, 1);
+        return snapshot.layers[0].color;
+      } finally { renderer.release(); }
+    });
+    assert.equal(isolated,'#112233');
     console.log('Multi-file rendering, shared React controls and source replacement passed');
     await page.goto(origin + '/react-example');
     await expect.poll(() => pixel(125,90)).toEqual([20,33,61,255]);

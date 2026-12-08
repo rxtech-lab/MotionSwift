@@ -1,6 +1,5 @@
 import {sceneAt,totalFrames} from '@motionswift/wasm';
-import {sceneContext} from './chat.mjs';
-import {editTool} from './edits.mjs';
+import {compileSourceEdit,readSceneSource,sourceEditTool} from './sources.mjs';
 
 const target = {
   projectId:{type:'string',description:'Project ID returned by motionswift_get_project.'},
@@ -16,15 +15,17 @@ function projectStatus(session) {
     saveStatus:session.status,canUndo:session.history.length > 0};
 }
 
-function projectDetails(session,playhead,sceneId) {
+function chooseScene(project,playhead,sceneId) {
+  const scene = sceneId === undefined
+    ? sceneAt(project,playhead).scene
+    : project.scenes.find(scene => scene.id === sceneId);
+  if (!scene) throw Error('Unknown scene ID. Use a scene ID from this project.');
+  return scene;
+}
+
+function projectDetails(session,playhead,scene) {
   const {project} = session;
   const {name,width,height,fps} = project;
-  const frames = totalFrames(project);
-  const scene = sceneId === undefined
-    ? (frames > 0 ? sceneAt(project,playhead).scene : null)
-    : project.scenes.find(scene => scene.id === sceneId);
-  if (sceneId !== undefined && !scene) throw Error('Unknown scene ID. Use a scene ID from this project.');
-
   let startFrame = 0;
   const scenes = project.scenes.map(scene => {
     const {id,name,duration,composition,layers} = scene;
@@ -32,16 +33,20 @@ function projectDetails(session,playhead,sceneId) {
     startFrame += duration;
     return summary;
   });
-  return {...projectStatus(session),name,width,height,fps,frames,playhead,scenes,
-    scene:scene ? {...sceneContext(project,scene).scene,background:scene.background} : null};
+  return {...projectStatus(session),name,width,height,fps,frames:totalFrames(project),playhead,scenes,
+    scene:{id:scene.id,name:scene.name,duration:scene.duration,composition:scene.composition}};
 }
+
+const sceneId = {type:'string',description:'Scene ID. Defaults to the scene at the playhead.'};
 
 export function registerStudioWebMCP(session,{readWorkspace,seek,editApplied,undo}) {
   const context = document.modelContext;
   if (typeof context?.registerTool !== 'function') return;
 
   function checkWorkspace() {
-    if (readWorkspace().dialogOpen) throw Error('Close the open Studio dialog before changing the project or playhead.');
+    if (readWorkspace().dialogOpen || document.querySelector('.ms-dialog[open]')) {
+      throw Error('Close the open Studio dialog before changing the project or playhead.');
+    }
   }
 
   function checkRevision({projectId,expectedRevision}) {
@@ -54,12 +59,31 @@ export function registerStudioWebMCP(session,{readWorkspace,seek,editApplied,und
   const tools = [
     {
       name:'motionswift_get_project',
-      description:'Inspect the open MotionSwift Studio project, its timeline, save status, and layers in one scene.',
-      inputSchema:objectSchema({sceneId:{type:'string',description:'Scene to inspect. Defaults to the scene at the playhead.'}}),
+      description:'Inspect the open MotionSwift Studio project, its revision, save status and scene timeline.',
+      inputSchema:objectSchema({sceneId}),
       annotations:{readOnlyHint:true},
       execute({sceneId}) {
-        if (sceneId !== undefined && typeof sceneId !== 'string') throw Error('Use a scene ID from this project.');
-        return projectDetails(session,readWorkspace().playhead,sceneId);
+        const {playhead} = readWorkspace();
+        return projectDetails(session,playhead,chooseScene(session.project,playhead,sceneId));
+      },
+    },
+    {
+      name:'motionswift_read_files',
+      description:'Read the selected scene’s Remotion source map, entry module and composition ID. Optionally request individual files.',
+      inputSchema:objectSchema({sceneId,paths:{type:'array',items:{type:'string'},minItems:1,maxItems:32}}),
+      annotations:{readOnlyHint:true,untrustedContentHint:true},
+      async execute({sceneId,paths},signal) {
+        const project = session.project;
+        const scene = chooseScene(project,readWorkspace().playhead,sceneId);
+        const {files,...source} = await readSceneSource(project,scene,signal);
+        if (paths !== undefined && (!Array.isArray(paths) || !paths.length || paths.length>32 || paths.some(path=>typeof path!=='string'))) {
+          throw Error('Pass up to 32 source file paths.');
+        }
+        const entries = (paths ?? Object.keys(files)).map(path=>{
+          if (!Object.hasOwn(files,path)) throw Error('File not found: '+path);
+          return [path,files[path]];
+        });
+        return {projectId:project.id,revision:project.revision,sceneId:scene.id,...source,files:Object.fromEntries(entries)};
       },
     },
     {
@@ -77,15 +101,22 @@ export function registerStudioWebMCP(session,{readWorkspace,seek,editApplied,und
       },
     },
     {
-      name:'motionswift_apply_scene_edit',
-      description:editTool.description,
-      inputSchema:objectSchema({...target,...editTool.inputSchema.properties},
-        [...Object.keys(target),...editTool.inputSchema.required]),
-      execute(input) {
+      name:'motionswift_edit_files',
+      description:'Replace, add or delete Remotion source files and compile the selected scene. Commit the batch as one undoable edit when it compiles.',
+      inputSchema:objectSchema({...target,sceneId,...sourceEditTool.inputSchema.properties},
+        [...Object.keys(target),...sourceEditTool.inputSchema.required]),
+      async execute(input,signal) {
         checkRevision(input);
-        session.edit(input.operations);
+        const {projectId,expectedRevision,sceneId,...edit}=input;
+        const project = session.project;
+        const scene = chooseScene(project,readWorkspace().playhead,sceneId);
+        const source = await readSceneSource(project,scene,signal);
+        const {next,changed} = await compileSourceEdit(project,scene,source,[edit],signal);
+        signal.throwIfAborted();
+        checkRevision({projectId,expectedRevision});
+        session.accept(next);
         editApplied();
-        return projectStatus(session);
+        return {...projectStatus(session),sceneId:scene.id,files:changed};
       },
     },
     {
@@ -111,7 +142,7 @@ export function registerStudioWebMCP(session,{readWorkspace,seek,editApplied,und
         if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('Pass a JSON object.');
         if (Object.keys(input).some(key => !Object.hasOwn(properties,key))) throw Error('Unknown input property.');
         if (required.some(key => !Object.hasOwn(input,key))) throw Error('Missing required input property.');
-        return execute(input);
+        return await execute(input,signal?AbortSignal.any([scope.signal,signal]):scope.signal);
       } catch (error) {
         return {error:error.message};
       }

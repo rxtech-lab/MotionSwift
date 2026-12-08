@@ -10,7 +10,7 @@ export function useMotionSwift() {
   return state;
 }
 
-export function MotionSwiftProvider({files, entry, composition: id, assetBase, children}) {
+export function MotionSwiftProvider({files, entry, composition: id, assetBase, isolated, children}) {
   const [session, setSession] = useState(null);
   const [frame, setFrame] = useState(0);
   const [drawn, setDrawn] = useState(null);
@@ -20,22 +20,22 @@ export function MotionSwiftProvider({files, entry, composition: id, assetBase, c
 
   useEffect(() => {
     const abort = new AbortController();
-    const inputs = {files, entry, id, assetBase};
+    const inputs = {files, entry, id, assetBase, isolated};
     setFrame(0);
     setPlaying(false);
     selectLayer(null);
     setDrawn(null);
     setSession(null);
-    loadFiles(files, {entry, composition:id, assetBase, signal:abort.signal}).then(renderer => {
+    loadFiles(files, {entry, composition:id, assetBase, isolated, signal:abort.signal}).then(renderer => {
       if (!abort.signal.aborted) setSession({...inputs, renderer, canvas:document.createElement('canvas')});
     }, error => {
       if (!abort.signal.aborted) setSession({...inputs, error});
     });
     return () => abort.abort();
-  }, [files, entry, id, assetBase]);
+  }, [files, entry, id, assetBase, isolated]);
 
   const current = session?.files === files && session?.entry === entry && session?.id === id &&
-    session?.assetBase === assetBase ? session : null;
+    session?.assetBase === assetBase && session?.isolated === isolated ? session : null;
   const composition = current?.renderer?.composition;
   const snapshot = drawn?.session === current ? drawn?.snapshot : null;
   const error = current?.error ?? (drawn?.session === current && drawn?.frame === frame ? drawn.error : null);

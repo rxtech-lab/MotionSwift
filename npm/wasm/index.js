@@ -5,7 +5,7 @@ import {assetBase} from './asset-base.js';
 
 export {catalog};
 export {assetBase};
-export {loadFiles} from './files.js';
+export {compileFiles,loadFiles} from './files.js';
 export const totalFrames = project => project.scenes.reduce((sum, scene) => sum + scene.duration, 0);
 
 export function createProject(example = 'Blank', id = crypto.randomUUID()) {

@@ -163,6 +163,8 @@ const studio = {
   cameraKeyResetConfirm: ['Remove the camera edit at this frame?', '移除此帧的摄像机编辑？', '移除此影格的攝影機編輯？', 'このフレームで行ったカメラの編集を取り消しますか？'],
   loadRenderer: ['Loading renderer…', '正在加载渲染器…', '正在載入算繪器…', 'レンダラーを読み込み中…'],
   loadComposition: ['Loading composition…', '正在加载合成…', '正在載入合成…', 'コンポジションを読み込み中…'],
+  sourceFiles: ['Remotion source files', 'Remotion 源文件', 'Remotion 原始碼檔案', 'Remotion ソースファイル'],
+  sourceFile: ['Source file', '源文件', '原始碼檔案', 'ソースファイル'],
   showcaseFailure: ['Could not load the showcase renderer', '无法加载示例渲染器', '無法載入範例算繪器', 'サンプルのレンダラーを読み込めませんでした'],
   retryPreview: ['Retry preview', '重试预览', '重試預覽', 'プレビューを再試行'],
   canvasEdit: ['Edit text on canvas', '编辑画布上的文本', '編輯畫布上的文字', 'キャンバス上でテキストを編集'],

@@ -4,6 +4,7 @@ import {showcasePaintLayers,showcasePosition,showcaseRuntime,visible,withCameraK
 import {PreviewText, usePreviewScale, useTextActivation} from './inline-text';
 import {CameraControls,CameraOrbitArea} from './showcase-camera';
 import {CameraMinimap} from './camera-minimap';
+import {openSceneSource} from '../../lib/editor/sources.mjs';
 import {useLocale} from '@/components/locale';
 
 function sourceNode(node, textEditor, three) {
@@ -94,30 +95,41 @@ export default function ShowcasePreview({session, scene, frame, onError, editing
   const fail = useCallback(message => {setError(message); onError();}, [onError]);
   useEffect(() => {
     setError(''); setSample(null); setDrawn(null);
-    const runtime = new Worker(showcaseRuntime);
+    const controller = new AbortController();
+    const runtime = scene.source ? null : new Worker(showcaseRuntime);
+    let compiled;
     let pending = null;
     let queued = null;
-    function send() {
-      if (pending || queued === null) return;
-      pending = queued;
-      runtime.postMessage({composition:scene.composition,includeCameraPath:true,...pending});
-      queued = null;
-    }
-    // Keep one sample in flight so playback and fast scrubs never build a backlog in the worker.
-    requestFrame.current = next => {queued = next; send();};
-    runtime.onmessage = ({data}) => {
+    function receive(data) {
+      if (controller.signal.aborted) return;
       const request = pending;
       pending = null;
       if (data.error) fail(data.error);
       else setSample({...data,cameraKeys:request?.cameraKeys});
       send();
-    };
-    runtime.onerror = () => fail(copy.showcaseFailure);
-    return () => {runtime.terminate(); requestFrame.current = null;};
-  }, [scene.composition, attempt, fail, copy.showcaseFailure]);
+    }
+    function send() {
+      if (pending || queued === null) return;
+      pending = queued;
+      queued = null;
+      if (runtime) runtime.postMessage({composition:scene.composition,includeCameraPath:true,...pending});
+      else {
+        const {frame} = pending;
+        compiled ??= openSceneSource(scene.source,controller.signal);
+        compiled.then(source=>source.sample(frame)).then(tree=>receive({frame,tree}),error=>receive({error:error.message}));
+      }
+    }
+    // Keep one sample in flight so playback and fast scrubs never build a backlog in the worker.
+    requestFrame.current = next => {queued = next; send();};
+    if (runtime) {
+      runtime.onmessage = ({data}) => receive(data);
+      runtime.onerror = () => fail(copy.showcaseFailure);
+    }
+    return () => {controller.abort();runtime?.terminate();requestFrame.current = null;};
+  }, [scene.composition, scene.source, attempt, fail, copy.showcaseFailure]);
   useEffect(() => {
     requestFrame.current?.(sampleFrame === null ? null : {frame:sampleFrame,cameraKeys:requestedKeys});
-  }, [scene.composition, sampleFrame, attempt, requestedKeys]);
+  }, [scene.composition, scene.source, sampleFrame, attempt, requestedKeys]);
 
   function commitOrbit(pose) {
     try {
@@ -129,6 +141,7 @@ export default function ShowcasePreview({session, scene, frame, onError, editing
 
   return <div className="ms-stage">
     <div className="ms-showcase-viewport" aria-label={copy.preview}
+      data-revision={sample && !error ? project.revision : undefined}
       data-frame={sampleFrame === null ? frame : displayed == null ? undefined : displayed+base.from}
       ref={viewport} style={{'--ratio':project.width+'/'+project.height,background:scene.background}} {...activation}>
       <div className="ms-showcase-frame" style={{width:project.width,height:project.height,transform:'scale('+scale+')'}}>
