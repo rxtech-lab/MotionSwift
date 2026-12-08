@@ -330,3 +330,73 @@ html:has(.ms-studio-app),body:has(.ms-studio-app){height:100%;overflow:hidden;ov
 :where(.ms-studio) button.ms-new-tile.ms-blank{border-style:dashed}
 .ms-new-thumb{flex:none;width:112px;aspect-ratio:16/9;border-radius:7px;object-fit:cover;background:var(--secondary)}
 .ms-gallery .ms-dialog>p{color:var(--muted-foreground)}
+
+.ms-app-workspace {
+  width: min(100%, 88rem);
+  margin-inline: auto;
+  padding: clamp(1rem, 4vw, 3rem);
+}
+.ms-app-visitor { max-width: 76rem; }
+.ms-app-heading { display:flex; flex-wrap:wrap; gap:1rem; align-items:end; justify-content:space-between; margin-bottom:1.5rem; }
+.ms-app-heading h1 { font-size:clamp(2rem, 4vw, 3.4rem); line-height:1.15; margin:.3rem 0; letter-spacing:-.045em; font-weight:650; }
+.ms-app-heading p:not(.ms-app-step), .ms-app-chat > p, .ms-app-profile span { color:var(--muted-foreground); }
+.ms-app-author { display:grid; grid-template-columns:minmax(15rem,.85fr) minmax(0,2.3fr); gap:1rem; align-items:start; }
+.ms-app-runner { display:grid; grid-template-columns:minmax(13rem,.8fr) minmax(0,1.7fr); gap:1rem; align-items:start; }
+.ms-app-panel { display:grid; gap:1rem; padding:1.2rem; background:var(--card); border:1px solid var(--border); border-radius:14px; }
+.ms-app-panel h2 { display:flex; gap:.5rem; align-items:center; font-size:1.12rem; font-weight:650; }
+.ms-app-step { color:var(--muted-foreground); font:.72rem ui-monospace,monospace; }
+.ms-app-panel form, .ms-app-dialog-stack { display:grid; gap:1rem; }
+.ms-app-panel label { display:grid; gap:.35rem; font-size:.86rem; }
+.ms-app-panel input:not([type=radio],[type=checkbox],[type=range]), .ms-app-panel textarea, .ms-app-panel select {
+  width:100%; color:var(--foreground); background:var(--background); border:1px solid var(--border); border-radius:7px; padding:.56rem .68rem;
+}
+.ms-app-actions { display:flex; gap:.55rem; flex-wrap:wrap; align-items:center; }
+.ms-app-workspace button:not(.ms-primary,.ms-notice button), .ms-app-dialog-stack button {
+  border:1px solid var(--border); background:var(--background); color:var(--foreground); padding:.45rem .75rem;
+  border-radius:7px; font-size:.85rem; cursor:pointer;
+}
+.ms-app-workspace button.ms-primary, .ms-app-dialog-stack button.ms-primary {
+  background:var(--primary); color:var(--primary-foreground); border-color:var(--primary);
+}
+.ms-app-workspace button:disabled, .ms-app-dialog-stack button:disabled { opacity:.5; cursor:default; }
+.ms-app-workspace button:focus-visible, .ms-app-workspace a:focus-visible { outline:2px solid var(--brand); outline-offset:2px; }
+.ms-app-choices { display:grid; gap:.45rem; min-width:0; }
+.ms-app-choices legend { margin-bottom:.55rem; font-size:.85rem; }
+.ms-app-panel .ms-app-choices label { display:flex; border:1px solid var(--border); border-radius:7px; padding:.55rem; align-items:start; gap:.55rem; }
+.ms-studio .ms-app-choices input:is([type=radio],[type=checkbox]) {
+  width:1rem; height:1rem; min-height:0; flex:none; padding:0; margin-top:.2rem; accent-color:var(--brand);
+}
+.ms-app-choices small { display:block; color:var(--muted-foreground); }
+.ms-app-profile, .ms-app-link { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; font-size:.82rem; }
+.ms-app-stage { display:grid; min-height:clamp(16rem,38vw,32rem); place-items:center; border:1px solid var(--border); border-radius:14px; background:#0a0b10; overflow:hidden; }
+.ms-app-stage canvas { display:block; width:auto; height:auto; max-width:100%; max-height:min(65vh, 40rem); object-fit:contain; }
+.ms-app-empty { color:#adb1bf; padding:1rem; text-align:center; }
+.ms-app-preview { min-width:0; }
+.ms-app-transport { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:.75rem; padding:.65rem .25rem; font-size:.8rem; }
+.ms-app-transport input, .ms-app-panel input[type=range] { width:100%; accent-color:var(--brand); }
+.ms-app-transcript { display:grid; gap:.55rem; max-height:15rem; overflow:auto; overflow-wrap:anywhere; font-size:.88rem; }
+.ms-app-transcript:empty { display:none; }
+.ms-app-user, .ms-app-proposal { background:var(--accent); padding:.65rem; border-radius:7px; }
+.ms-app-proposal { display:grid; gap:.55rem; }
+.ms-app-operation { position:sticky; top:0; border:1px solid var(--border); border-radius:7px; background:var(--accent); padding:.6rem; }
+.ms-app-saved { border:1px solid var(--border); border-radius:8px; padding:.7rem; margin-bottom:1rem; }
+.ms-app-saved ul { display:grid; gap:.45rem; padding:.5rem; }
+.ms-app-saved a { text-decoration:underline; }
+@media (max-width: 1020px) {
+  .ms-app-author { grid-template-columns:1fr; }
+}
+@media (max-width: 640px) {
+  .ms-app-runner { grid-template-columns:1fr; }
+}
+
+.ms-inspector-settings form { display:grid; gap:10px; }
+.ms-inspector-settings .ms-section-head:only-child { margin-bottom:0; }
+.ms-inspector-settings label { display:grid; gap:4px; min-width:0; }
+.ms-inspector-settings :is(output, small, .ms-settings-missing) { color:var(--muted-foreground); }
+.ms-inspector-settings .ms-app-choices label {
+  display:flex; align-items:start; gap:6px; padding:6px; border:1px solid var(--border); border-radius:5px;
+}
+.ms-inspector-settings input[type=range] { width:100%; accent-color:var(--brand); }
+.ms-inspector-settings [role=alert], .ms-settings-config [role=alert] { color:var(--destructive); }
+.ms-dialog:has(.ms-settings-config) { width:min(640px,calc(100% - 32px)); }
+.ms-settings-config textarea { font:12px var(--font-mono); resize:vertical; }

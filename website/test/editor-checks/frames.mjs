@@ -2,7 +2,7 @@ import {expect} from '@playwright/test';
 import {saved,snap,pixels,openExample,apply,dialog} from './helpers.mjs';
 
 export async function frameChecks(p,site) {
-  await p.goto(site+'/examples');await snap(p,'gallery');
+  await p.goto(site+'/video-studio');await snap(p,'gallery');
   const pulse=await openExample(p,site,'Pulse');
   for(const frame of [89,0,45,15]) await pixels(p,'Pulse',frame);
   let d=await dialog(p,/^Position/);

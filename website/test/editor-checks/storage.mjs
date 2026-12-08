@@ -103,7 +103,7 @@ export async function storageChecks(p,site) {
   const paused=p.waitForEvent('dialog'), retry=p.getByRole('button',{name:'Retry save'}).click();
   const staged=await paused;
   const gallery=await context.newPage();
-  const navigation=gallery.goto(site+'/examples',{waitUntil:'commit'});
+  const navigation=gallery.goto(site+'/video-studio',{waitUntil:'commit'});
   await navigation;await staged.accept();await retry;await saved(p);await gallery.close();await p.reload();await videoPixel(p,255);
   assert.equal((await keys(p)).length,1);
   await videoPixel(p,0,60);await savedPlayhead(p,60);
@@ -140,7 +140,7 @@ export async function storageChecks(p,site) {
     await new Promise(()=>{});
   }) && undefined);
   await expect.poll(()=>abandoned.evaluate(()=>window.stageWritten)).toBe(true);
-  const picker=await context.newPage();await picker.goto(site+'/examples');await abandoned.close();
+  const picker=await context.newPage();await picker.goto(site+'/video-studio');await abandoned.close();
   await expect.poll(()=>keys(picker)).not.toContain('uncommitted-stage');
   // Queue two actual editor saves behind the same browser lock, then release both callers.
   const racer=await context.newPage();await racer.goto(url);await saved(racer);

@@ -1,7 +1,7 @@
 'use client';
 import {Suspense, useEffect, useRef, useState} from 'react';
 import {useMotionValueEvent, useScroll} from 'motion/react';
-import {Ellipsis} from 'lucide-react';
+import {ChevronDown,Ellipsis} from 'lucide-react';
 import {GitHubIcon} from './github-icon';
 import {Button, buttonVariants} from '@/components/ui/button';
 import {LanguageSelector} from '@/components/language-selector';
@@ -10,14 +10,14 @@ import {ThemeToggle} from './theme';
 import {cn} from '@/lib/utils';
 import {repositoryURL} from './data';
 
-const links = [['benchmarks', '/benchmarks'], ['install', '/#install'], ['examples', '/#examples']];
+const links = [['benchmarks', '/benchmarks'], ['install', '/#install'], ['examples', '/examples']];
 
 export function Logo({className}) {
   return <img src="/motionswift-mark.png" width="32" height="32" alt=""
     className={cn('size-8 shrink-0 object-contain', className)}/>;
 }
 
-export function SiteMenu({locale, copy, currentPath, onNavigate, belowMobileNav}) {
+function useOutsideDismiss() {
   const menuRef = useRef(null);
   useEffect(() => {
     function dismissOutside(event) {
@@ -27,7 +27,11 @@ export function SiteMenu({locale, copy, currentPath, onNavigate, belowMobileNav}
     document.addEventListener('pointerdown', dismissOutside);
     return () => document.removeEventListener('pointerdown', dismissOutside);
   }, []);
+  return menuRef;
+}
 
+export function SiteMenu({locale, copy, currentPath, onNavigate, belowMobileNav}) {
+  const menuRef = useOutsideDismiss();
   return <details ref={menuRef} className={cn('ms-site-menu relative shrink-0', belowMobileNav && 'max-md:static')}
     onBlur={event => {
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
@@ -52,6 +56,7 @@ export function SiteMenu({locale, copy, currentPath, onNavigate, belowMobileNav}
 }
 
 export function SiteHeader({section, locale, copy}) {
+  const studioMenu = useOutsideDismiss();
   const {scrollY} = useScroll();
   const [scrolled, setScrolled] = useState(false);
   useMotionValueEvent(scrollY, 'change', y => setScrolled(y > 12));
@@ -66,12 +71,22 @@ export function SiteHeader({section, locale, copy}) {
         </Button>)}
       </div>
       <div className="flex items-center gap-1.5">
-        <Button asChild className="px-3">
-          <a href={localizedPath(locale,'/examples')} aria-label={copy.studio} aria-current={section === 'studio' ? 'location' : undefined}>
-            <span className="hidden min-[384px]:inline">{copy.studio}</span>
-            <span className="min-[384px]:hidden">Studio</span>
-          </a>
-        </Button>
+        <details ref={studioMenu} className="ms-site-menu relative" onBlur={event => {
+          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+        }} onKeyDown={event => {
+          if (event.key !== 'Escape' || !event.currentTarget.open) return;
+          event.preventDefault();
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector('summary').focus();
+        }}>
+          <summary className={buttonVariants({className:'cursor-pointer list-none gap-1 px-2 sm:px-3'})}>
+            {copy.openStudio}<ChevronDown size={14} aria-hidden="true"/>
+          </summary>
+          <div className="absolute end-0 top-full z-50 mt-2 grid w-48 rounded-lg border bg-popover p-1.5 text-sm text-popover-foreground shadow-xl">
+            {[[copy.videoStudio,'/video-studio'],[copy.appStudio,'/app-studio']].map(([label,path]) =>
+              <a key={path} href={localizedPath(locale,path)} aria-current={section === path ? 'location' : undefined} className="rounded-md px-3 py-2 hover:bg-accent focus-visible:bg-accent">{label}</a>)}
+          </div>
+        </details>
         <Button asChild variant="ghost" size="icon"><a href={repositoryURL} aria-label="GitHub" title="GitHub"><GitHubIcon className="size-[18px]"/></a></Button>
         <SiteMenu locale={locale} copy={copy} belowMobileNav/>
       </div>

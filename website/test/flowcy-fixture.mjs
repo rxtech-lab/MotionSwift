@@ -2,7 +2,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 
-export async function flowcyFixture() {
+export async function flowcyFixture({appTurn}={}) {
   const grants=new Map();
   const accessTokens=new Map(), refreshTokens=new Map();
   const state={tier:'free',mode:'normal',turns:[],calls:[],meter:'normal',release:null,
@@ -99,6 +99,11 @@ export async function flowcyFixture() {
       if(completions) choice({role:'assistant'});
       const finish=message=>event({type:'tool-call',id:'finish-change',name:'finish',arguments:{message}});
       const edit=(id,files)=>({type:'tool-call',id,name:'edit_remotion_files',arguments:{files}});
+      if (appTurn && turn.tools.some(tool => (tool.function?.name ?? tool.name) === 'ask_question')) {
+        for (const output of await appTurn(turn)) event(output);
+        event({type:'finish'});
+        res.end();return;
+      }
       if(turn.tools.length===1) {
         if(state.mode==='summary-error') event({type:'error'});
         else {finish('I compiled the updated Remotion files.');event({type:'finish'});}

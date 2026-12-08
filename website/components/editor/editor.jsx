@@ -8,6 +8,7 @@ import {registerStudioWebMCP} from '../../lib/editor/webmcp.mjs';
 import Flowcy from './flowcy';
 import ExportDialog from './export-dialog';
 import Inspector,{InspectorDialog} from './inspector';
+import {InspectorSettingsDialog} from './inspector-settings';
 import {DeletePropertyDialog,PropertyDialog} from './properties';
 import Timeline from './timeline';
 import Preview from './preview';
@@ -36,7 +37,7 @@ export default function Editor({id,example}) {
 
 function BackButton({onClick}) {
   const {locale, copy} = useLocale();
-  return <a className="ms-back" href={localizedPath(locale,'/examples')} aria-label={copy.back} title={copy.back} onClick={onClick}><ArrowLeft size={16} aria-hidden="true"/></a>;
+  return <a className="ms-back" href={localizedPath(locale,'/video-studio')} aria-label={copy.back} title={copy.back} onClick={onClick}><ArrowLeft size={16} aria-hidden="true"/></a>;
 }
 
 export function EditorStatus({error,children}) {
@@ -45,7 +46,7 @@ export function EditorStatus({error,children}) {
     <header className="ms-toolbar"><BackButton/><span className="ms-toolbar-divider"/><span className="ms-toolbar-title">MotionSwift Studio</span></header>
     <div className="ms-editor-status" role={error?'alert':'status'}>
       {error ? <CircleAlert size={18} aria-hidden="true"/> : <LoaderCircle className="ms-spin" size={18} aria-hidden="true"/>}
-      <p>{children ?? copy.opening}</p>{error && <a className="ms-account-action" href={localizedPath(locale,'/examples')}>{copy.openGallery}</a>}</div>
+      <p>{children ?? copy.opening}</p>{error && <a className="ms-account-action" href={localizedPath(locale,'/video-studio')}>{copy.openGallery}</a>}</div>
   </div>;
 }
 
@@ -249,6 +250,12 @@ function Workspace({session}) {
     </header>
     <div className="ms-workspace" data-left={hidden.left?'hidden':'shown'} data-right={hidden.right?'hidden':'shown'} style={{'--left':sizes.left+'px','--right':sizes.right+'px','--bottom':sizes.bottom+'px'}}>
       <Inspector project={project} scene={scene} layer={layer} select={select} open={open}
+        applySettings={(sceneId,changes) => {
+          if (session.changeInspectorValues(sceneId,changes)) {
+            if (playing) seek(cursorRef.current);
+            setNotice(copy.editApplied);
+          }
+        }}
         selectScene={id=>{let start=0;for(const s of project.scenes){if(s.id===id)break;start+=s.duration;}seek(start);}}/>
       {!hidden.left && <Resizer edge="left" label={copy.resizeInspector} value={sizes.left} onResize={v=>resize('left',v)} onReset={()=>resetSize('left')}/>}
       <div className="ms-center">
@@ -271,6 +278,8 @@ function Workspace({session}) {
       : modal?.mode === 'source' ? <SourceDialog project={project} scene={modal.scene} close={close}/>
       : modal?.mode === 'camera' ? <CameraDialog session={session} scene={modal.scene} layer={modal.layer}
           camera={modal.camera} timelineFrame={modal.timelineFrame} close={close} notify={setNotice}/>
+      : modal?.mode === 'inspectorSettings' ? <InspectorSettingsDialog session={session} scene={modal.scene}
+          close={close} notify={setNotice}/>
       : modal?.mode === 'property' ? <PropertyDialog session={session} scene={modal.scene} layer={modal.layer}
           propertyKey={modal.propertyKey} close={close} notify={setNotice}/>
       : modal?.mode === 'deleteProperty' ? <DeletePropertyDialog session={session} scene={modal.scene} layer={modal.layer}

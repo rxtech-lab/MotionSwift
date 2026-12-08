@@ -1,78 +1,122 @@
-import {loadProject,sceneAt,totalFrames} from '@motionswift/wasm';
-import {BufferTarget,CanvasSource,Mp4OutputFormat,Output,QUALITY_HIGH,WebMOutputFormat,canEncodeVideo} from 'mediabunny';
-import {showcaseExportRenderer} from './showcase-export.mjs';
+import {AudioBufferSource,BufferTarget,CanvasSource,Mp4OutputFormat,Output,QUALITY_HIGH,WebMOutputFormat,
+  canEncodeAudio,canEncodeVideo} from 'mediabunny';
+import {loadMusic,scheduleMusic} from '../apps/audio.mjs';
 
-function canvasOf(width, height) {
+function canvasOf(width,height) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   return canvas;
 }
 
-async function encoding(width, height, fps) {
-  const options = {width, height, frameRate:fps, quality:QUALITY_HIGH};
-  if (await canEncodeVideo('avc', options)) return {codec:'avc', format:new Mp4OutputFormat({fastStart:false})};
-  for (const codec of ['vp9','vp8']) {
-    if (await canEncodeVideo(codec, options)) return {codec, format:new WebMOutputFormat()};
+async function* encodings(width,height,fps,mix) {
+  const video = {width,height,frameRate:fps,quality:QUALITY_HIGH};
+  const audio = mix && {numberOfChannels:mix.numberOfChannels,sampleRate:mix.sampleRate,quality:QUALITY_HIGH};
+  for (const [codec,audioCodec,Format] of [
+    ['avc','aac',Mp4OutputFormat],['vp9','opus',WebMOutputFormat],['vp8','opus',WebMOutputFormat],
+  ]) {
+    if (await canEncodeVideo(codec,video) && (!audio || await canEncodeAudio(audioCodec,audio))) {
+      yield {codec,audioCodec,format:codec === 'avc' ? new Format({fastStart:false}) : new Format()};
+    }
   }
-  throw Error('This browser cannot encode video at this resolution and frame rate. Try smaller settings or another browser.');
 }
 
-export async function exportVideo(project, {width,height,fps,resolveAsset,signal,onProgress}) {
-  const frames = totalFrames(project);
-  if (!frames) throw Error('Add a scene before exporting a video.');
-  const frameCount = Math.ceil(frames * fps / project.fps);
-  const {codec,format} = await encoding(width, height, fps);
-  signal.throwIfAborted();
+class EncoderStartError extends Error {}
 
-  const canvas = canvasOf(width, height);
-  const context = canvas.getContext('2d', {alpha:false});
-  const preview = canvasOf(project.width, project.height);
+export async function exportVideo(project,{width,height,fps,resolveAsset,signal,onProgress,soundtrack,renderFrame}) {
+  const wasm = renderFrame ? null : await import('@motionswift/wasm');
+  const frames = renderFrame ? project.frames : wasm.totalFrames(project);
+  if (!frames) throw Error('Add a scene before exporting a video.');
+  const frameCount = Math.ceil(frames*fps/project.fps);
+  const mix = soundtrack ? await scheduleMusic(await loadMusic(soundtrack.url,signal),soundtrack,frameCount/fps,signal) : null;
+  for await (const settings of encodings(width,height,fps,mix)) {
+    signal.throwIfAborted();
+    try {
+      return await writeVideo(project,{width,height,fps,frames,frameCount,resolveAsset,signal,onProgress,renderFrame,wasm,mix,...settings});
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!(error instanceof EncoderStartError)) throw error;
+    }
+  }
+  signal.throwIfAborted();
+  throw Error(mix ? 'This browser cannot encode the video and soundtrack together at these settings. Try a smaller resolution or another browser.'
+    : 'This browser cannot encode video at this resolution and frame rate. Try smaller settings or another browser.');
+}
+
+async function writeVideo(project,{width,height,fps,frames,frameCount,resolveAsset,signal,onProgress,renderFrame,wasm,mix,codec,audioCodec,format}) {
+  const canvas = canvasOf(width,height);
+  const context = canvas.getContext('2d',{alpha:false});
+  const preview = canvasOf(project.width,project.height);
   const target = new BufferTarget();
   const output = new Output({format,target});
-  const source = new CanvasSource(canvas, {codec,quality:QUALITY_HIGH});
-  output.addVideoTrack(source, {frameRate:fps});
+  const source = new CanvasSource(canvas,{codec,quality:QUALITY_HIGH});
+  output.addVideoTrack(source,{frameRate:fps});
+  const audio = mix && new AudioBufferSource({codec:audioCodec,quality:QUALITY_HIGH},{startTimestamp:0});
+  if (audio) output.addAudioTrack(audio);
 
-  let native, showcase, cancellation;
+  let native, showcase, cancellation, audioJob, audioError;
   const cancel = () => cancellation ??= output.cancel().catch(() => {});
-  signal.addEventListener('abort', cancel, {once:true});
+  signal.addEventListener('abort',cancel,{once:true});
   try {
-    await output.start();
+    try {await output.start();}
+    catch (error) {throw new EncoderStartError('Could not start the encoder.',{cause:error});}
+    if (audio) {
+      audioJob = audio.add(mix).then(() => audio.close()).catch(error => {
+        audioError = error;
+        cancel();
+      });
+    }
     let previous = -1;
     let lastUpdate = performance.now();
     for (let frame = 0; frame < frameCount; frame++) {
       signal.throwIfAborted();
-      // Read the project's frame at this output timestamp, keeping the timeline speed.
-      const input = Math.min(frames - 1, Math.floor(frame * project.fps / fps));
+      if (audioError) throw frame ? audioError : new EncoderStartError('Could not start the audio encoder.',{cause:audioError});
+      // Sample the project at the output timestamp so changing frame rate preserves motion speed.
+      const input = renderFrame && frame === frameCount-1 ? frames-1
+        : Math.min(frames-1,Math.floor(frame*project.fps/fps));
       if (input !== previous) {
-        const {scene,local} = sceneAt(project, input);
-        if (scene.bindings) {
-          showcase ??= showcaseExportRenderer(project, resolveAsset, signal);
-          await showcase.renderFrame(preview, scene, local);
-        } else {
-          native ??= await loadProject(project, {signal,resolveAsset});
-          if (!await native.renderFrame(preview, input)) throw Error('Could not render frame ' + (input + 1));
+        if (renderFrame) await renderFrame(preview,input);
+        else {
+          const {scene,local} = wasm.sceneAt(project,input);
+          if (scene.bindings) {
+            if (!showcase) {
+              const {showcaseExportRenderer} = await import('./showcase-export.mjs');
+              showcase = showcaseExportRenderer(project,resolveAsset,signal);
+            }
+            await showcase.renderFrame(preview,scene,local);
+          } else {
+            native ??= await wasm.loadProject(project,{signal,resolveAsset});
+            if (!await native.renderFrame(preview,input)) throw Error('Could not render frame '+(input+1));
+          }
         }
         signal.throwIfAborted();
-        context.drawImage(preview, 0, 0, width, height);
+        context.drawImage(preview,0,0,width,height);
         previous = input;
       }
-      await source.add(frame / fps, 1 / fps);
+      try {await source.add(frame/fps,1/fps);}
+      catch (error) {
+        if (frame) throw error;
+        throw new EncoderStartError('Could not start the video encoder.',{cause:audioError ?? error});
+      }
       signal.throwIfAborted();
-      if (performance.now() - lastUpdate >= 75 || frame + 1 === frameCount) {
+      if (performance.now()-lastUpdate >= 75 || frame+1 === frameCount) {
         lastUpdate = performance.now();
-        onProgress(frame + 1, frameCount);
-        await new Promise(resolve => setTimeout(resolve, 0));
+        onProgress(frame+1,frameCount);
+        await new Promise(resolve => setTimeout(resolve,0));
       }
     }
+    source.close();
+    await audioJob;
+    if (audioError) throw audioError;
     signal.throwIfAborted();
     await output.finalize();
     signal.throwIfAborted();
-    return {blob:new Blob([target.buffer], {type:format.mimeType}), extension:format.fileExtension};
+    return {blob:new Blob([target.buffer],{type:format.mimeType}),extension:format.fileExtension};
   } finally {
-    signal.removeEventListener('abort', cancel);
+    signal.removeEventListener('abort',cancel);
     native?.release();
     showcase?.release();
     if (output.state !== 'finalized') await cancel();
+    await audioJob;
   }
 }

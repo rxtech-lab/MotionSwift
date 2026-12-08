@@ -18,7 +18,7 @@ function resolutions({width,height}) {
   return [original, ...presets.filter(size => size.width !== original.width || size.height !== original.height)];
 }
 
-export default function ExportDialog({session,close}) {
+export default function ExportDialog({session,close,jobRef,changeAnswers}) {
   const {project} = session;
   const {locale, copy} = useLocale();
   const [resolution,setResolution] = useState('Original');
@@ -26,20 +26,23 @@ export default function ExportDialog({session,close}) {
   const [progress,setProgress] = useState(null);
   const [result,setResult] = useState(null);
   const [error,setError] = useState('');
-  const running = useRef(null);
+  const localJob = useRef(null);
+  const running = jobRef ?? localJob;
   const downloadURL = useRef('');
   const sizes = resolutions(project);
   const rates = [...new Set([24,25,30,50,60,project.fps])].sort((a,b) => a-b);
-  const frames = totalFrames(project);
+  const frames = session.frames ?? totalFrames(project);
 
   useEffect(() => () => {
     running.current?.abort();
     if (downloadURL.current) URL.revokeObjectURL(downloadURL.current);
   }, []);
 
-  function dismiss() {
-    running.current?.abort();
-    close();
+  function dismiss(action=close) {
+    const job = running.current;
+    running.current = null;
+    job?.abort();
+    action();
   }
 
   async function start(event) {
@@ -55,7 +58,7 @@ export default function ExportDialog({session,close}) {
       const {exportVideo} = await import('../../lib/editor/export-video.mjs');
       job.signal.throwIfAborted();
       const {blob,extension} = await exportVideo(project, {width,height,fps,signal:job.signal,
-        resolveAsset:id => blobs.get(id), onProgress:(done,total) => setProgress({done,total})});
+        resolveAsset:id => blobs.get(id), renderFrame:session.renderFrame, soundtrack:session.soundtrack, onProgress:(done,total) => setProgress({done,total})});
       job.signal.throwIfAborted();
       downloadURL.current = URL.createObjectURL(blob);
       const name = project.name.replace(/[\\/]/g, '-').trim();
@@ -63,18 +66,21 @@ export default function ExportDialog({session,close}) {
     } catch (failure) {
       if (!job.signal.aborted) setError(failure.message || copy.exportFailed);
     } finally {
-      running.current = null;
+      if (running.current === job) running.current = null;
       if (!job.signal.aborted) setProgress(null);
     }
   }
 
-  return <Dialog title={copy.exportVideo} onClose={dismiss}>
+  return <Dialog title={copy.exportVideo} onClose={() => dismiss()}>
     {progress ? <div className="ms-export-progress">
       <p role="status">{progress.done === 0 ? copy.preparing : progress.done === progress.total
         ? copy.finalizing : copy.rendering}</p>
       <progress aria-label={copy.exportProgress} value={progress.done} max={progress.total}/>
       <small>{formatMessage(copy.framesMany,{count:progress.done + ' / ' + progress.total})}</small>
-      <div className="ms-export-actions"><button type="button" onClick={dismiss}>{copy.cancelExport}</button></div>
+      <div className="ms-export-actions">
+        {changeAnswers && <button type="button" onClick={() => dismiss(changeAnswers)}>{copy.changeExportAnswers}</button>}
+        <button type="button" onClick={() => dismiss()}>{copy.cancelExport}</button>
+      </div>
     </div> : result ? <div className="ms-export-progress">
       <p role="status">{copy.videoReady}</p>
       <small>{result.width} × {result.height} · {result.fps} fps</small>

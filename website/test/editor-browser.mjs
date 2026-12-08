@@ -11,7 +11,7 @@ import {chromium,expect} from '@playwright/test';
 import {createClient} from '@libsql/client';
 import {flowcyFixture} from './flowcy-fixture.mjs';
 import {frameChecks} from './editor-checks/frames.mjs';
-import {propertyChecks} from './editor-checks/properties.mjs';
+import {inspectorSettingsChecks,propertyChecks} from './editor-checks/properties.mjs';
 import {timelineChecks} from './editor-checks/timeline.mjs';
 import {exportChecks} from './editor-checks/export.mjs';
 import {chatChecks} from './editor-checks/chat.mjs';
@@ -40,7 +40,7 @@ const launch=()=>chromium.launchPersistentContext(profile,{channel:process.env.B
   args:['--enable-features=WebMCP', ...(process.platform === 'linux' ? ['--enable-unsafe-swiftshader'] : [])],
   colorScheme:'dark',viewport:{width:1440,height:900}});
 try {
-  for(let i=0;i<120;i++){try{if((await fetch(site+'/examples')).ok)break;}catch{}await delay(200);}
+  for(let i=0;i<120;i++){try{if((await fetch(site+'/video-studio')).ok)break;}catch{}await delay(200);}
   context=await launch();
   const p=await context.newPage();p.setDefaultTimeout(8000);
   p.on('pageerror',e=>console.error('Editor browser error:',e.message));
@@ -55,13 +55,14 @@ try {
   await expect(p.getByRole('complementary',{name:'シーンインスペクター'})).toBeVisible();
   const localizedProjectPath = new URL(p.url()).pathname;
   await p.getByRole('link',{name:'ギャラリーに戻る'}).click();
-  await expect(p).toHaveURL(site+'/ja/examples');
+  await expect(p).toHaveURL(site+'/ja/video-studio');
   await expect(p.locator('a[href="'+localizedProjectPath+'"]')).toBeVisible();
   console.log('Changing the editor locale keeps the same local project and gallery');
 
   await timelineChecks(p,site);
   const {pulse,title}=await frameChecks(p,site);
   await propertyChecks(p,site);
+  await inspectorSettingsChecks(p,site);
   const ai=await chatChecks(p,site,fake.state);
   const refreshRequests=fake.state.refreshRequests;
   const db=createClient({url:env.TURSO_DATABASE_URL});
