@@ -1,6 +1,5 @@
 export const repositoryURL = 'https://github.com/rxtech-lab/MotionSwift';
 export const docsURL = repositoryURL + '#readme';
-export const githubRecapExample = {id: 'github-recap', title: 'GitHub Recap', href: '/examples/github-recap', poster: '/github-recap/cover.png'};
 // The Node and Swift installation examples use the documented CLI version.
 export const releaseVersion = '1.2.2';
 export const installCommand = 'npx @motionswift/cli render src/index.ts MyVideo out/video.mp4';
