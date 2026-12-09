@@ -14,6 +14,7 @@ const site = {
   appStudio: ['Open App Studio', '打开应用 Studio', '開啟應用 Studio', 'アプリ Studio を開く'],
   showMore: ['Show more', '查看更多', '查看更多', 'もっと見る'],
   editVideo: ['Edit video', '编辑视频', '編輯影片', '動画を編集'],
+  previewVideo: ['Preview', '预览', '預覽', 'プレビュー'],
   runApp: ['Run app', '运行应用', '執行應用', 'アプリを実行'],
   apps: ['Interactive apps', '交互应用', '互動應用', 'インタラクティブアプリ'],
   light: ['Light mode', '浅色模式', '淺色模式', 'ライトモード'],

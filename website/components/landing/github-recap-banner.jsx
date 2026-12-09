@@ -1,6 +1,6 @@
 import {ArrowRight} from 'lucide-react';
+import {githubRecapExample} from '@/lib/examples.mjs';
 import {localizedPath} from '@/lib/i18n/routing.mjs';
-import {githubRecapExample} from './data';
 import {GitHubIcon} from './github-icon';
 
 export function GitHubRecapBanner({locale, copy}) {

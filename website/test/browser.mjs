@@ -13,7 +13,10 @@ import {chromium,expect} from '@playwright/test';
 import {createClient} from '@libsql/client';
 import {checkShowcase} from './editor-checks/showcase.mjs';
 import {fixture,mainFixture,pullInfo,repo,sha} from './fixtures.mjs';
+import {githubRecapExample,showcaseEditorPath,videoExamples} from '../lib/examples.mjs';
 import {marketingMessages} from '../lib/i18n/marketing.mjs';
+import {recapMessages} from '../lib/i18n/recap.mjs';
+import {locales,localizedPath} from '../lib/i18n/routing.mjs';
 
 const cwd = fileURLToPath(new URL('../',import.meta.url));
 const temp = mkdtempSync(path.join(os.tmpdir(),'ms-browser-'));
@@ -124,9 +127,35 @@ try {
     assert.ok(await staticPage.locator('a[href="'+path+'/pr/27"]').count());
   }
   assert.equal((await fetch(url + '/es')).status,404);
-  const sitemap = await (await fetch(url + '/sitemap.xml')).text();
+  const sitemapResponse = await fetch(url + '/sitemap.xml');
+  assert.equal(sitemapResponse.status,200);
+  const sitemap = await sitemapResponse.text();
   assert.match(sitemap,/hreflang="ja"/);
-  assert.match(sitemap,/<loc>[^<]+\/zh-TW\/examples<\/loc>/);
+  assert.match(sitemap,/hreflang="x-default"/);
+  const sitemapPaths = Array.from(sitemap.matchAll(/<loc>([^<]+)<\/loc>/g), ([,href]) => new URL(href).pathname);
+  assert.equal(new Set(sitemapPaths).size,sitemapPaths.length);
+  assert.ok(sitemapPaths.every(path => !path.includes('/editor/')));
+  for (const locale of locales) {
+    const galleryPath = localizedPath(locale,'/examples');
+    assert.ok(sitemapPaths.includes(galleryPath));
+    await staticPage.goto(url + galleryPath);
+    for (const path of [githubRecapExample.href, ...videoExamples.map(item => item.detailPath)]) {
+      const localized = localizedPath(locale,path);
+      assert.ok(sitemapPaths.includes(localized),localized);
+      await expect(staticPage.locator(`a[href="${localized}"]`)).toHaveCount(1);
+    }
+
+    const recapPath = localizedPath(locale,githubRecapExample.href);
+    assert.equal((await staticPage.goto(url + recapPath)).status(),200);
+    await expect(staticPage.getByText(recapMessages(locale).metaDescription,{exact:true})).toBeVisible();
+    assert.equal(new URL(await staticPage.locator('link[rel="canonical"]').getAttribute('href')).pathname,recapPath);
+  }
+  const videoExample = videoExamples[0];
+  assert.equal((await staticPage.goto(url + videoExample.detailPath)).status(),200);
+  await expect(staticPage.getByRole('heading',{level:1})).toHaveText(videoExample.title);
+  await expect(staticPage.getByRole('link',{name:`Edit ${videoExample.title} in Studio`})).toHaveAttribute('href',showcaseEditorPath(videoExample.id));
+  const missingExample = await fetch(url + '/examples/missing-video-example');
+  assert.ok(missingExample.status === 404 || /<meta name="robots" content="noindex"/.test(await missingExample.text()));
   console.log('All locales serve crawlable HTML with their own paths, language metadata and sitemap entries');
 
   await staticPage.goto(url + '/pr/27');

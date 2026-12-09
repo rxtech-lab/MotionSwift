@@ -4,10 +4,10 @@ import {selectMessages} from './select.mjs';
 const recap = {
   // Page metadata
   metaTitle: [
-    'GitHub Recap — your year in code, as a film',
-    'GitHub Recap — 将你的代码年度回顾剪成一部短片',
-    'GitHub Recap — 將你的程式碼年度回顧剪成一部短片',
-    'GitHub Recap — コードの1年を1本の映像に',
+    'GitHub Recap Video Generator — Your Year in Code',
+    'GitHub Recap — 代码年度回顾视频生成器',
+    'GitHub Recap — 程式碼年度回顧影片產生器',
+    'GitHub Recap — 年間振り返り動画メーカー',
   ],
   metaDescription: [
     'Turn a year of GitHub contributions into a personalized 30-, 60-, or 90-second video, rendered in your browser.',

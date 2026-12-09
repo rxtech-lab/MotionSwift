@@ -1,1 +1,1 @@
-export {PublicAppPage as default} from '@/components/apps/pages';
+export {PublicAppPage as default, generatePublicAppMetadata as generateMetadata} from '@/components/apps/pages';

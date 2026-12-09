@@ -1,14 +1,15 @@
 'use client';
 import {useEffect, useRef, useState} from 'react';
 import {ArrowUpRight} from 'lucide-react';
-import {crystalOrbitExample, showcaseExamples} from '@/lib/editor/showcase.mjs';
+import {crystalOrbitExample} from '@/lib/editor/showcase.mjs';
+import {githubRecapExample, showcaseEditorPath, showcaseVideoPath, videoExamples} from '@/lib/examples.mjs';
 import {formatMessage} from '@/lib/i18n/messages.mjs';
 import {localizedPath} from '@/lib/i18n/routing.mjs';
-import {githubRecapExample} from './data';
 
-function ExampleCard({item, locale, editLabel, action}) {
+function ExampleCard({item, locale, editLabel, action, previewLabel}) {
   const video = useRef(null);
   const [playing,setPlaying] = useState(false);
+  const videoPath = item.href ? null : showcaseVideoPath(item.id);
   function play() {
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) video.current?.play().catch(()=>{});
   }
@@ -16,31 +17,35 @@ function ExampleCard({item, locale, editLabel, action}) {
     video.current?.pause();
     setPlaying(false);
   }
-  return <a href={localizedPath(locale,item.href ?? '/editor/new?example='+item.id)} aria-label={editLabel ? formatMessage(editLabel,{title:item.title}) : item.title+' · '+action}
-    onMouseEnter={play} onMouseLeave={stop} onFocus={play} onBlur={stop}
-    className="group block overflow-hidden rounded-xl border bg-card transition-colors hover:border-brand focus-visible:outline-brand">
-    <div className="relative aspect-video overflow-hidden bg-black">
-      {item.poster ? <img className="absolute inset-0 size-full object-contain" src={item.poster} alt="" loading="lazy"/>
-        : <div className="absolute inset-0 grid place-items-center bg-[radial-gradient(ellipse_at_bottom,#233575,#080c1a)] px-6 text-center font-pixel text-2xl text-white">{item.title}</div>}
-      {!item.href && <video ref={video} onPlaying={()=>setPlaying(true)} onPause={()=>setPlaying(false)} muted loop playsInline preload="none"
-        src={'/showcase/'+item.id+'.mp4'} className={'absolute inset-0 size-full object-contain '+(playing?'opacity-100':'opacity-0')}/>}
-    </div>
-    <div className="flex items-center justify-between gap-2 p-4">
-      <div><p className="font-mono text-[10px] text-muted-foreground">{action ?? item.author}</p>
-        <h3 className="mt-1 text-base font-medium leading-snug">{item.title}</h3></div>
-      <ArrowUpRight className="size-4 shrink-0 text-muted-foreground group-hover:text-brand" aria-hidden="true"/>
-    </div>
-  </a>;
+  return <article className="group overflow-hidden rounded-xl border bg-card transition-colors hover:border-brand">
+    <a href={localizedPath(locale,item.href ?? showcaseEditorPath(item.id))} aria-label={editLabel ? formatMessage(editLabel,{title:item.title}) : item.title+' · '+action}
+      onMouseEnter={play} onMouseLeave={stop} onFocus={play} onBlur={stop}
+      className="block focus-visible:outline-brand focus-visible:-outline-offset-2">
+      <div className="relative aspect-video overflow-hidden bg-black">
+        {item.poster ? <img className="absolute inset-0 size-full object-contain" src={item.poster} alt="" loading="lazy"/>
+          : <div className="absolute inset-0 grid place-items-center bg-[radial-gradient(ellipse_at_bottom,#233575,#080c1a)] px-6 text-center font-pixel text-2xl text-white">{item.title}</div>}
+        {videoPath && <video ref={video} onPlaying={()=>setPlaying(true)} onPause={()=>setPlaying(false)} muted loop playsInline preload="none"
+          src={videoPath} className={'absolute inset-0 size-full object-contain '+(playing?'opacity-100':'opacity-0')}/>}
+      </div>
+      <div className="flex items-center justify-between gap-2 p-4">
+        <div><p className="font-mono text-[10px] text-muted-foreground">{action ?? item.author}</p>
+          <h3 className="mt-1 text-base font-medium leading-snug">{item.title}</h3></div>
+        <ArrowUpRight className="size-4 shrink-0 text-muted-foreground group-hover:text-brand" aria-hidden="true"/>
+      </div>
+    </a>
+    {previewLabel && <a href={localizedPath(locale,item.detailPath)} aria-label={`${previewLabel} · ${item.title}`}
+      className="mx-4 mb-4 inline-block text-sm font-medium text-muted-foreground underline underline-offset-4">{previewLabel}</a>}
+  </article>;
 }
 
-export function ShowcaseCards({items, locale, editLabel, action}) {
+export function ShowcaseCards({items, locale, editLabel, action, previewLabel}) {
   return <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-    {items.map(item=><ExampleCard key={item.id} item={item} locale={locale} editLabel={editLabel} action={action}/>)}
+    {items.map(item=><ExampleCard key={item.id} item={item} locale={locale} editLabel={editLabel} action={action} previewLabel={previewLabel}/>)}
   </div>;
 }
 
 const featuredCount = 9;
-const featuredVideos = showcaseExamples.filter(item => item !== crystalOrbitExample);
+const featuredVideos = videoExamples.filter(item => item.id !== crystalOrbitExample.id);
 
 function usePublishedExamples() {
   const [apps,setApps] = useState([]);
@@ -76,7 +81,7 @@ export function FullExamples({locale,site}) {
       <ShowcaseCards items={[githubRecapExample,...apps]} locale={locale} action={site.runApp}/>
     </section>
     <section className="grid gap-4" aria-label={site.editVideo}>
-      <ShowcaseCards items={showcaseExamples} locale={locale} action={site.editVideo} editLabel={site.editExample}/>
+      <ShowcaseCards items={videoExamples} locale={locale} action={site.editVideo} editLabel={site.editExample} previewLabel={site.previewVideo}/>
       <a href="/examples/showcase-licenses.txt" className="text-xs text-muted-foreground underline">{site.licenses}</a>
     </section>
   </div>;

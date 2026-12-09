@@ -290,6 +290,7 @@ export default function GitHubRecap({locale:rawLocale}) {
           </span>}
         </div>
         <h1>{t.heroTitleLead}<em>{t.heroTitleAccent}</em></h1>
+        <p className="ms-recap-subtitle">{t.metaDescription}</p>
       </section>
 
       <section className="ms-recap-stage" aria-label={t.recapPreview}>

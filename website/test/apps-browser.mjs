@@ -422,15 +422,25 @@ try {
   await button(revised,'Publish to Examples').click();
   await expect(revised.getByText('Publication status: pending')).toBeVisible();
   for (const id of [rejected,inconclusive]) assert.equal((await q.request.get(site+'/apps/'+id)).status(),404);
+  async function sitemapAppPaths() {
+    const response = await q.request.get(site+'/sitemap.xml');
+    assert.equal(response.status(),200);
+    return Array.from((await response.text()).matchAll(/<loc>([^<]+)<\/loc>/g), ([,href]) => new URL(href).pathname)
+      .filter(path => path.includes('/apps/')).sort();
+  }
+  assert.deepEqual(await sitemapAppPaths(),['/apps/'+original,'/apps/'+version].sort());
   await q.goto(site+'/examples');
   const publicCard = q.getByRole('link',{name:'Neon Sign · Run app'});
   await expect(publicCard).toBeVisible();
   await expect(q.getByText(/Harmful fixture|Inconclusive fixture|Edited during review/)).toHaveCount(0);
   await publicCard.click();
+  await expect(q).toHaveTitle(/Neon Sign/);
+  assert.equal(new URL(await q.locator('link[rel="canonical"]').getAttribute('href')).pathname,'/apps/'+version);
   await expect(q.getByLabel('Sign text')).toHaveValue('OPEN');
   await button(p,'Withdraw listing').click();
   await expect(p.getByText('Publication status: withdrawn')).toBeVisible();
   assert.equal((await q.reload()).status(),404);
+  assert.deepEqual(await sitemapAppPaths(),['/apps/'+original]);
   await q.goto(site+'/examples');
   await expect(publicCard).toHaveCount(0);
   assert.deepEqual(fixture.state.reviews.filter(item => item.title !== 'GitHub Year Wrap').map(item => item.version),[version,rejected,inconclusive]);
@@ -444,6 +454,7 @@ try {
   assert.deepEqual(pinnedBytes,fixture.tracks[0]);
   const updated = await provision(pins[1]);
   assert.notEqual(updated,original);
+  assert.deepEqual(await sitemapAppPaths(),['/apps/'+updated]);
   await expect(q).toHaveURL(site+'/apps/'+original);
   assert.deepEqual(await (await q.request.get(assetUrl(original))).body(),pinnedBytes);
   assert.deepEqual(await (await q.request.get(assetUrl(updated))).body(),fixture.tracks[1]);

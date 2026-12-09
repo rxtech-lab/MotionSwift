@@ -6,6 +6,12 @@ const studio = {
   galleryTitle: ['Example gallery', '示例库', '範例庫', 'サンプルギャラリー'],
   shareImageAlt: ['Example Gallery in pixel lettering with orbiting MotionSwift Studio labels.', '以像素字体显示的示例库，旁边环绕着 MotionSwift Studio 的功能标签。', '以像素字體呈現的範例庫，旁邊環繞著 MotionSwift Studio 的功能標籤。', 'ドット文字のサンプルギャラリーと、円軌道上に並ぶ MotionSwift Studio の機能ラベル。'],
   description: ['Create and edit motion projects in your browser.', '在浏览器中创建并编辑动画项目。', '在瀏覽器中建立與編輯動畫專案。', 'ブラウザーでモーションプロジェクトを作成・編集できます。'],
+  showcaseDescription: [
+    'Preview {title}, a video example by {author} rendered with MotionSwift. Open it in Video Studio to edit your own copy.',
+    '预览由 {author} 创作、使用 MotionSwift 渲染的视频示例《{title}》。在视频 Studio 中打开即可编辑自己的副本。',
+    '預覽由 {author} 創作、使用 MotionSwift 算繪的影片範例《{title}》。在影片 Studio 中開啟即可編輯自己的副本。',
+    '{author} が制作し、MotionSwift でレンダリングした動画サンプル「{title}」をプレビューできます。動画 Studio でコピーを開いて編集できます。',
+  ],
   heading: ['Your studio', '你的工作室', '你的工作室', 'あなたのスタジオ'],
   intro: ['Pick up where you left off, start something new, or remix an open-source example.', '继续上次的项目，创建新作品，或改编开源示例。', '繼續上次的專案、建立新作品，或改編開源範例。', '前回の続きから再開する、新しく作る、オープンソースのサンプルをアレンジする。'],
   sections: ['Gallery sections', '示例库导航', '範例庫導覽', 'ギャラリーナビゲーション'],
