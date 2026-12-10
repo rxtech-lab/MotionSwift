@@ -13,12 +13,13 @@ import {marketingMessages} from '@/lib/i18n/marketing.mjs';
 import {routeLocale} from '@/lib/i18n/route-locale';
 import {localizedShareMetadata} from '@/lib/i18n/seo.mjs';
 import {siteMessages} from '@/lib/i18n/site.mjs';
+import {installRelease} from '@/lib/install-release.mjs';
 import {showcaseRelease} from '@/lib/showcase-release.mjs';
 
-async function cachedShowcaseRelease() {
+async function cachedLandingReleases() {
   'use cache: remote';
   cacheLife({stale: 300, revalidate: 300, expire: 3600});
-  return showcaseRelease();
+  return Promise.all([showcaseRelease(), installRelease()]);
 }
 
 export async function generateMetadata({params}) {
@@ -31,7 +32,7 @@ export default async function Landing({params}) {
   const locale = await routeLocale(params);
   const copy = marketingMessages(locale);
   const site = siteMessages(locale);
-  const release = await cachedShowcaseRelease();
+  const [showcase, install] = await cachedLandingReleases();
   return <>
     <SiteHeader locale={locale} copy={site}/>
     <main>
@@ -39,8 +40,8 @@ export default async function Landing({params}) {
       <Hero locale={locale} copy={copy}/>
       <FlowcyCut copy={copy}/>
       <Examples locale={locale} copy={copy} site={site}><Scenes locale={locale} copy={copy} site={site}/></Examples>
-      <Showcase copy={copy} release={release}/>
-      <GetStarted copy={copy}/>
+      <Showcase copy={copy} release={showcase}/>
+      <GetStarted copy={copy} release={install}/>
       <Features copy={copy}/>
       <CallToAction locale={locale} copy={copy}/>
     </main>

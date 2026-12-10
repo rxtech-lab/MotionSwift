@@ -19,6 +19,59 @@ export async function checkCrystalWasm(page,screenshots) {
   await expect.poll(frame,{timeout:10000}).toBeLessThan(60);
 }
 
+async function checkInstallGuide(page, url, screenshots) {
+  const install = page.locator('#install');
+  if (await install.getByText('Could not load the latest release.', {exact:true}).isVisible()) {
+    await expect(install.getByRole('link', {name:'View release on GitHub'})).toHaveAttribute('href',
+      'https://github.com/rxtech-lab/MotionSwift/releases/latest');
+    return;
+  }
+  await expect(install.locator('pre')).toContainText('@motionswift/cli');
+  await expect(install.locator('pre .hljs-attr').first()).toBeVisible();
+  const cliVersion = JSON.parse(await install.locator('pre code').textContent()).devDependencies['@motionswift/cli'];
+  await expect(install.locator('ol')).toContainText('@motionswift/cli@' + cliVersion);
+  await install.getByRole('button',{name:'React (WASM)',exact:true}).click();
+  await expect(install.locator('pre')).toContainText('MotionSwiftProvider files={files}');
+  await expect(install.locator('pre .hljs-name').filter({hasText:/^MotionSwiftPlayer$/})).toBeVisible();
+  const source = install.getByRole('link',{name:'MotionPreview.jsx'});
+  await expect(source).toHaveAttribute('download','MotionPreview.jsx');
+  const example = await page.request.get(new URL(await source.getAttribute('href'), url).href);
+  assert.equal(example.status(), 200);
+  assert.equal((await example.text()).trimEnd(), await install.locator('pre code').textContent());
+  const archive = install.getByRole('link',{name:'Download WASM package'});
+  const installCommand = install.locator('ol li').first().locator('code');
+  const wasmVersion = (await installCommand.textContent()).match(/@motionswift\/wasm@(\d+\.\d+\.\d+|latest)$/)?.[1];
+  assert.ok(wasmVersion);
+  if (wasmVersion === 'latest') {
+    await expect(archive).toHaveCount(0);
+  } else {
+    const download = `https://registry.npmjs.org/@motionswift/wasm/-/wasm-${wasmVersion}.tgz`;
+    await expect(archive).toHaveAttribute('href', download);
+    assert.ok((await page.request.get(download)).ok());
+  }
+  await install.evaluate(el=>el.scrollIntoView({behavior:'instant'}));
+  await page.screenshot({path:path.join(screenshots,'install-web.png')});
+  await install.getByRole('button',{name:'Swift',exact:true}).click();
+  const picker = install.getByLabel('Swift example file');
+  await expect(install.locator('ol')).toContainText('swift package add-dependency');
+  await expect(install.locator('pre')).toContainText('.product(name: "MotionSwiftUI"');
+  const swiftVersion = (await installCommand.textContent()).match(/--from (\d+\.\d+\.\d+)$/)?.[1];
+  assert.ok(swiftVersion);
+  await expect(install.locator('pre')).toContainText(`from: "${swiftVersion}"`);
+  if (cliVersion !== 'latest') assert.equal(cliVersion, swiftVersion);
+  if (wasmVersion !== 'latest') assert.equal(wasmVersion, swiftVersion);
+  await expect(install.locator('pre .hljs-keyword').first()).toBeVisible();
+  await picker.selectOption('Render.swift');
+  await expect(install.locator('pre')).toContainText('player.render(frame: 60)');
+  await picker.selectOption('VideoPreview.swift');
+  await expect(install.locator('pre')).toContainText('MotionCompositionView');
+  await install.evaluate(el=>el.scrollIntoView({behavior:'instant'}));
+  await page.screenshot({path:path.join(screenshots,'install-swift.png')});
+  await install.getByRole('button',{name:'Node',exact:true}).click();
+  await expect(install.locator('ol')).toContainText('npm install');
+  await expect(picker).toHaveCount(0);
+}
+
 export async function checkShowcase(page, url, screenshots) {
   const nav = page.getByRole('navigation',{name:'Primary'});
   const options = nav.getByLabel('More options');
@@ -41,36 +94,7 @@ export async function checkShowcase(page, url, screenshots) {
   await expect(options).toBeVisible();
   await page.goto(url);
   await nav.getByRole('link',{name:'Install'}).click();
-  const install = page.locator('#install');
-  await expect(install.locator('pre')).toContainText('@motionswift/cli');
-  await expect(install.locator('pre .hljs-attr').first()).toBeVisible();
-  await install.getByRole('button',{name:'React (WASM)',exact:true}).click();
-  await expect(install.locator('pre')).toContainText('MotionSwiftProvider files={files}');
-  await expect(install.locator('pre .hljs-name').filter({hasText:/^MotionSwiftPlayer$/})).toBeVisible();
-  const source = install.getByRole('link',{name:'MotionPreview.jsx'});
-  await expect(source).toHaveAttribute('download','MotionPreview.jsx');
-  const example = await page.request.get(new URL(await source.getAttribute('href'), url).href);
-  assert.equal(example.status(), 200);
-  assert.equal((await example.text()).trimEnd(), await install.locator('pre code').textContent());
-  const archive = install.getByRole('link',{name:'Download WASM package'});
-  const archivePath = await archive.getAttribute('href');
-  assert.ok((await page.request.get(url + archivePath)).ok());
-  await install.evaluate(el=>el.scrollIntoView({behavior:'instant'}));
-  await page.screenshot({path:path.join(screenshots,'install-web.png')});
-  await install.getByRole('button',{name:'Swift',exact:true}).click();
-  const picker = install.getByLabel('Swift example file');
-  await expect(install.locator('ol')).toContainText('swift package add-dependency');
-  await expect(install.locator('pre')).toContainText('.product(name: "MotionSwiftUI"');
-  await expect(install.locator('pre .hljs-keyword').first()).toBeVisible();
-  await picker.selectOption('Render.swift');
-  await expect(install.locator('pre')).toContainText('player.render(frame: 60)');
-  await picker.selectOption('VideoPreview.swift');
-  await expect(install.locator('pre')).toContainText('MotionCompositionView');
-  await install.evaluate(el=>el.scrollIntoView({behavior:'instant'}));
-  await page.screenshot({path:path.join(screenshots,'install-swift.png')});
-  await install.getByRole('button',{name:'Node',exact:true}).click();
-  await expect(install.locator('ol')).toContainText('npm install');
-  await expect(picker).toHaveCount(0);
+  await checkInstallGuide(page, url, screenshots);
   const featured = page.locator('#examples');
   const featuredCards = featured.getByRole('link').filter({has:page.getByRole('heading',{level:3})});
   await expect(featuredCards).toHaveCount(9);
@@ -140,8 +164,12 @@ export async function checkShowcase(page, url, screenshots) {
   await expect(page).toHaveURL(url+'/app-studio');
   await page.goto(url+'/#install');
   await nav.getByRole('link',{name:'Install'}).click();
-  await install.getByRole('button',{name:'Swift',exact:true}).click();
-  await expect(install.getByLabel('Swift example file')).toBeVisible();
+  const install = page.locator('#install');
+  const swift = install.getByRole('button',{name:'Swift',exact:true});
+  if (await swift.isVisible()) {
+    await swift.click();
+    await expect(install.getByLabel('Swift example file')).toBeVisible();
+  }
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
   await install.evaluate(el=>el.scrollIntoView({behavior:'instant'}));
   await page.screenshot({path:path.join(screenshots,'install-phone.png')});
