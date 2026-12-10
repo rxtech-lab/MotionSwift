@@ -29,9 +29,9 @@ MotionSwift reads the same entry file, composition IDs and props as Remotion, so
 
    | Package manager | Install |
    | --- | --- |
-   | npm | `npm install --save-dev --save-exact @motionswift/cli@1.3.0` |
-   | Bun | `bun add --dev --exact @motionswift/cli@1.3.0` |
-   | pnpm | `pnpm add --save-dev --save-exact @motionswift/cli@1.3.0` |
+   | npm | `npm install --save-dev --save-exact @motionswift/cli@latest` |
+   | Bun | `bun add --dev --exact @motionswift/cli@latest` |
+   | pnpm | `pnpm add --save-dev --save-exact @motionswift/cli@latest` |
 
 2. Replace `remotion` with `motionswift` in the scripts that export media. Keep `remotion studio` for interactive previews.
 
@@ -44,10 +44,6 @@ MotionSwift reads the same entry file, composition IDs and props as Remotion, so
    +    "render": "motionswift render src/index.ts MyVideo out/video.mp4",
    +    "still": "motionswift still src/index.ts MyVideo out/poster.png --frame=0",
    +    "check": "motionswift check"
-      },
-      "devDependencies": {
-        "remotion": "4.x",
-   +    "@motionswift/cli": "1.3.0"
       }
     }
    ```

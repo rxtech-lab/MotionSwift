@@ -45,7 +45,54 @@ struct VideoPreview: View {
 
 Use MotionSwift Studio to edit a project in the browser. To connect Claude Code, Codex, or another coding agent, follow the [Studio WebMCP setup](website/README.md#studio-webmcp-for-coding-agents).
 
-For an embedded React preview, see the [WASM setup](npm/wasm/README.md) and [MotionPreview.jsx](website/public/samples/MotionPreview.jsx). The example compiles a TypeScript composition in the browser and connects the player, timeline, and inspector to the same playhead.
+### React/WASM example
+
+From an existing React app, install the package and copy the renderer assets into the app's public directory.
+
+```sh
+npm install --save-exact @motionswift/wasm@latest
+node --input-type=module -e "import {copyAssets} from '@motionswift/wasm/assets'; await copyAssets('public')"
+```
+
+Save this as `MotionPreview.jsx` and render `<MotionPreview />` in your app. The timeline scrubs the moving square, and the inspector shows the selected layer.
+
+```jsx
+'use client';
+
+import {MotionSwiftProvider, MotionSwiftPlayer, MotionSwiftTimeline, MotionSwiftInspector}
+  from '@motionswift/wasm/react';
+
+const files = {
+  'index.tsx': `
+    import {AbsoluteFill, Composition, registerRoot, useCurrentFrame} from 'remotion';
+
+    function MovingSquare() {
+      const left = useCurrentFrame() * 2;
+      return (
+        <AbsoluteFill style={{backgroundColor: '#14213d'}}>
+          <div style={{position: 'absolute', left, top: 60, width: 60, height: 60, backgroundColor: '#fca311'}} />
+        </AbsoluteFill>
+      );
+    }
+
+    registerRoot(() => (
+      <Composition id="MovingSquare" component={MovingSquare} width={320} height={180} fps={30} durationInFrames={90} />
+    ));
+  `,
+};
+
+export default function MotionPreview() {
+  return (
+    <MotionSwiftProvider files={files} composition="MovingSquare">
+      <MotionSwiftPlayer />
+      <MotionSwiftTimeline />
+      <MotionSwiftInspector />
+    </MotionSwiftProvider>
+  );
+}
+```
+
+The website's [MotionPreview.jsx](website/public/samples/MotionPreview.jsx) adds a custom seek button and imports across several virtual source files. See the [WASM package guide](npm/wasm/README.md).
 
 ## Render
 
@@ -61,7 +108,20 @@ The package includes the compiler, native renderer, and media tools. Run the CLI
 
 For a working example, open the [tested revision of praveenrnw/remotion](https://github.com/praveenrnw/remotion/tree/ec7f3e13548eb25a6d37295b4e54ffa4a518a788) and run `npx @motionswift/cli render src/index.ts HeroStatement out/hero.mp4`. The original project renders a three-second, 1080p H.264 video at 30 fps.
 
-Export a silent H.264 video on macOS using Metal and shared IOSurface buffers with VideoToolbox. Call this function on a background worker; the output directory must exist.
+### CLI example
+
+From the root of a MotionSwift checkout, list the composition used in this README and render it to `out/readme-motion.mp4`.
+
+```sh
+npx --yes @motionswift/cli@latest list --project Examples/ReadmeMotion --entry src/index.tsx
+mkdir -p out
+npx --yes @motionswift/cli@latest render --project Examples/ReadmeMotion --entry src/index.tsx \
+  ReadmeMotion out/readme-motion.mp4 --backend=cpu
+```
+
+### Swift SDK
+
+Export a silent H.264 video on macOS using Metal and shared IOSurface buffers with VideoToolbox. Call this function on a background worker. Create the output directory before rendering.
 
 ```swift
 import Foundation
