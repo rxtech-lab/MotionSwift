@@ -19,7 +19,7 @@ function resolutions({width,height}) {
   return [original, ...presets.filter(size => size.width !== original.width || size.height !== original.height)];
 }
 
-export default function ExportDialog({session,close,jobRef,changeAnswers,allowTransparency=false}) {
+export default function ExportDialog({session,close,jobRef,changeAnswers,allowTransparency=false,downloadAnalyticsEvent}) {
   const {project} = session;
   const {locale, copy} = useLocale();
   const [format,setFormat] = useState('auto');
@@ -90,7 +90,7 @@ export default function ExportDialog({session,close,jobRef,changeAnswers,allowTr
       <p role="status">{copy.videoReady}</p>
       <small>{result.width} × {result.height} · {result.fps} fps</small>
       <div className="ms-export-actions"><a className="ms-account-action ms-export-download" href={result.url} download={result.filename}
-        data-analytics-download="video_export">
+        data-analytics-download="video_export" data-analytics-download-event={downloadAnalyticsEvent}>
         <Download size={15} aria-hidden="true"/>{copy.downloadVideo}</a></div>
     </div> : <form onSubmit={start}>
       {allowTransparency && <label>{copy.exportFormat}<select value={format} onChange={event => {

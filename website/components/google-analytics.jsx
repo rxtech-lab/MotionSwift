@@ -13,7 +13,10 @@ export default function GoogleAnalytics() {
     function trackDownload(event) {
       if (event.defaultPrevented || !(event.target instanceof Element)) return;
       const link = event.target.closest('a[data-analytics-download]');
-      if (link) trackEvent('download_click', {destination: link.dataset.analyticsDownload});
+      if (link) {
+        const {analyticsDownload: destination, analyticsDownloadEvent: name = 'download_click'} = link.dataset;
+        trackEvent(name, {destination});
+      }
     }
 
     function trackRestoredPage(event) {
