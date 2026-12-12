@@ -495,7 +495,8 @@ export default function GitHubRecap({locale:rawLocale}) {
       </form>
     </Dialog>}
 
-    {exporting && project && <ExportDialog session={{project,soundtrack:effectiveSoundtrack,blobs}} close={() => setExporting(false)}/>}
+    {exporting && project && <ExportDialog session={{project,soundtrack:effectiveSoundtrack,blobs}}
+      close={() => setExporting(false)} downloadAnalyticsEvent="github_recap_download_click"/>}
   </div>;
 }
 
