@@ -37,7 +37,7 @@ To use a project font, include the file under `public/` and put an alias-to-path
 
 ## Candidate checks and artifacts
 
-[Linux CLI](../.github/workflows/linux-cli.yml) runs on pull requests and is called by the [npm workflow](../.github/workflows/npm-publish.yml) on pushes and releases. Both Blacksmith jobs verify the host and container architecture, run the shared Swift tests and invoke the release executable. A three-frame H.264 fixture checks presentation order. The media fixture compares stills to Apple CPU references at the project's 0.3% changed-pixel limit, checks the trimmed video and alpha samples, checks the supplied glyph and measures the audio cue. Cancellation and late FFmpeg failure must preserve an existing export. Keep both `Linux CLI (amd64)` and `Linux CLI (arm64)` in the required checks for main.
+[Linux CLI](../.github/workflows/linux-cli.yml) runs on pull requests and is called by the [npm workflow](../.github/workflows/npm-publish.yml) on pushes and releases. Both jobs use GitHub-hosted Ubuntu 24.04 runners, verify the host and container architecture, run the shared Swift tests and invoke the release executable. A three-frame H.264 fixture checks presentation order. The media fixture compares stills to Apple CPU references at the project's 0.3% changed-pixel limit, checks the trimmed video and alpha samples, checks the supplied glyph and measures the audio cue. Cancellation and late FFmpeg failure must preserve an existing export. Keep both `Linux CLI (amd64)` and `Linux CLI (arm64)` in the required checks for main.
 
 | Event | Version | Registry operation |
 | --- | --- | --- |
