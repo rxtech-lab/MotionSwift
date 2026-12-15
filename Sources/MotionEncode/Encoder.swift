@@ -109,7 +109,9 @@ extension VideoStream {
   /// A real one-frame encode detects missing ffmpeg codecs and inaccessible hardware
   /// before the renderer starts. The requested encoder is never substituted.
   public static func checkAvailability(options: EncodingOptions, width: Int, height: Int, fps: Double) throws {
-    let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + options.fileExtension)
+    let scratch = ProcessInfo.processInfo.environment["RXCODE_RENDER_DIRECTORY"]
+      .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.temporaryDirectory
+    let output = scratch.appendingPathComponent(UUID().uuidString + "." + options.fileExtension)
     defer { try? FileManager.default.removeItem(at: output) }
     do {
       let stream = try VideoStream(output: output, width: width, height: height, fps: fps, options: options)

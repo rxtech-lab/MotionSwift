@@ -1,0 +1,92 @@
+name: RxCode extension
+on:
+  pull_request:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    if: github.event_name == 'pull_request'
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - &checkout-source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+          persist-credentials: false
+      - &checkout-sdk
+        uses: actions/checkout@v7
+        with:
+          repository: rxtech-lab/rxcode
+          ref: 50122380f8dd2b376149210cb67a6717b88f9bd3
+          path: rxcode-sdk
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - &build
+        name: Build pinned SDK and renderer
+        run: |
+          swift build --package-path rxcode-sdk/Packages --product rxcode-extension
+          echo "RXCODE_CLI=$PWD/rxcode-sdk/Packages/.build/debug/rxcode-extension" >> "$GITHUB_ENV"
+          make compiler native
+      - name: Package test fixture
+        run: bash scripts/rxcode-package.sh "$RUNNER_TEMP/package" 0.0.0
+      - &fixture
+        run: bash scripts/rxcode-fixture.sh "$RUNNER_TEMP/package"
+      - &retain
+        uses: actions/upload-artifact@v6
+        with:
+          name: motionswift-extension-${{ github.run_id }}
+          path: ${{ runner.temp }}/package
+          if-no-files-found: error
+          retention-days: 90
+  sign:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.tag != ''
+    environment: production
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - *checkout-source
+      - *checkout-sdk
+      - uses: ./.github/actions/setup
+      - *build
+      - uses: apple-actions/import-codesign-certs@v7
+        with:
+          p12-file-base64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          p12-password: ${{ secrets.P12_PASSWORD }}
+          keychain: extension-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Sign release
+        env:
+          TAG: ${{ inputs.tag }}
+          SIGNING_CERTIFICATE_NAME: ${{ secrets.SIGNING_CERTIFICATE_NAME }}
+          EXTENSION_PRIVATE_KEY: ${{ secrets.RXCODE_EXTENSION_PRIVATE_KEY }}
+          EXTENSION_KEY_ID: ${{ secrets.RXCODE_EXTENSION_KEY_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_ID_PWD: ${{ secrets.APPLE_ID_PWD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          test -n "$SIGNING_CERTIFICATE_NAME" && test -n "$EXTENSION_PRIVATE_KEY" || exit 1
+          bash scripts/rxcode-package.sh "$RUNNER_TEMP/package" "${TAG#v}"
+      - *fixture
+      - *retain
+  candidate:
+    needs: sign
+    environment: production
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: motionswift-extension-${{ github.run_id }}
+          path: package
+      - run: bash scripts/rxcode-publish.sh package
+        env:
+          FLOWCY_EXTENSION_TOKEN: ${{ secrets.FLOWCY_EXTENSION_TOKEN }}

@@ -1,0 +1,39 @@
+name: Accept MotionSwift extension
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Create-release run ID containing the tested candidate
+        required: true
+      digest:
+        description: SHA-256 accepted in Release Settings on a clean unlocked Apple Silicon Mac
+        required: true
+      evidence:
+        description: URL of the signed installation, render, cancellation and recovery test report
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: motionswift-extension-${{ inputs.run }}
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+          path: package
+      - name: Promote accepted bytes and check public download
+        env:
+          FLOWCY_EXTENSION_TOKEN: ${{ secrets.FLOWCY_EXTENSION_TOKEN }}
+          ACCEPTED_SHA256: ${{ inputs.digest }}
+          REPORT: ${{ inputs.evidence }}
+        run: |
+          [[ "$REPORT" == https://* && "$ACCEPTED_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          bash scripts/rxcode-publish.sh package

@@ -28,7 +28,7 @@ public final class AudioMix {
     let audible = media.filter { $0.sample.volume > 0 }
     if output == nil && audible.isEmpty { return }
     if output == nil {
-      guard FileManager.default.createFile(atPath: pcm.path, contents: nil) else { throw MotionError("Cannot create audio mix file") }
+      try Data().write(to: pcm, options: .withoutOverwriting)
       output = try FileHandle(forWritingTo: pcm)
       try output?.seek(toOffset: UInt64(first * 8))
     }
