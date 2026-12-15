@@ -80,3 +80,13 @@ jobs:
     with:
       release_tag: ${{ needs.create-release.outputs.tag }}
     secrets: inherit
+  rxcode-extension:
+    needs: create-release
+    if: needs.create-release.outputs.published == 'true'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/rxcode-extension.yml
+    with:
+      tag: ${{ needs.create-release.outputs.tag }}
+    secrets: inherit

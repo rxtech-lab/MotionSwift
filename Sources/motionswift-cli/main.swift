@@ -1,5 +1,6 @@
 import Foundation
 import MotionCompiler
+import MotionPortable
 import MotionCore
 import MotionEncode
 import MotionRender
@@ -167,9 +168,11 @@ func run() throws {
       throw MotionError("Type checking failed")
     }
   }
-  let compiler = Compiler(cacheEnabled: false)
   let (bundle, runtime) = try compileAndLoad(timingFile: timingFile) {
-    try compiler.compile(project: project, entry: entry)
+    if command == "render", arguments.options["compiler"] == "portable" {
+      return try GraphLinker.link(PortableCompiler().compile(project: project, entry: entry))
+    }
+    return try Compiler(cacheEnabled: false).compile(project: project, entry: entry)
   } load: { try Runtime(bundle: $0) }
   let catalog = try runtime.compositions()
   if command == "list" {
@@ -301,6 +304,10 @@ private func exportVideo(
         writeMs += Date().timeIntervalSince(begin) * 1000
         if let path = arguments.options["dump-layout"] { try writeJSON(frame.layout, to: path) }
         timings.append(frame.renderMs)
+        if ProcessInfo.processInfo.environment["RXCODE_PROGRESS"] == "1" {
+          let percent = 99 * timings.count / max(1, segments.reduce(0) { $0 + $1.count })
+          FileHandle.standardError.write(Data("rxcode-progress \(percent)\n".utf8))
+        }
       }
       let begin = Date()
       try stream?.finish()

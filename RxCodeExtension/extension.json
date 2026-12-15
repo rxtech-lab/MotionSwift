@@ -1,0 +1,51 @@
+{
+  "id": "app.rxlab.extensions.motionswift",
+  "name": "MotionSwift",
+  "version": "1.0.0",
+  "pluginAPI": "2.0",
+  "readme": "README.md",
+  "permissions": [
+    {
+      "id": "project.read"
+    }
+  ],
+  "architectures": [
+    "arm64"
+  ],
+  "contributes": {
+    "tools": [
+      {
+        "name": "render",
+        "description": "Render a named MotionSwift composition to MP4. Use checkout-relative paths, with assets in public/. Requires an existing destination directory.",
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "entry": {
+              "type": "string",
+              "description": "Project entry such as src/index.tsx"
+            },
+            "composition": {
+              "type": "string",
+              "description": "Registered composition ID"
+            },
+            "output": {
+              "type": "string",
+              "description": "Destination ending in .mp4"
+            }
+          },
+          "required": [
+            "entry",
+            "composition",
+            "output"
+          ]
+        },
+        "requiredPermissions": [
+          "project.read",
+          "project.export"
+        ],
+        "handler": "motionSwiftRender"
+      }
+    ]
+  }
+}
