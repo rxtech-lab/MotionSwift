@@ -35,7 +35,7 @@ PY
 options=(--force --sign "$signer" --options runtime)
 if [[ "$signer" == - ]]; then options+=(--timestamp=none); else options+=(--timestamp); fi
 for file in "$bin"/lib/*.dylib "$bin"/{ffmpeg,ffprobe,motionswift}; do
-  lipo -verify_arch arm64 "$file"
+  lipo "$file" -verify_arch arm64
   if [[ "$signer" == - ]]; then codesign -f -s - "$file"; else codesign "${options[@]}" "$file"; fi
 done
 codesign "${options[@]}" --preserve-metadata=entitlements "$service"
