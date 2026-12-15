@@ -28,8 +28,8 @@ let encodeExcludes = ["SharedVideoStream.swift"]
 let cliExcludes = ["Graph.swift"]
 #else
 // Updated by release preparation after signing and packaging the native binary.
-let nativeReleaseTag = "v1.4.0"
-let nativeReleaseChecksum = "841c7c25c4590263da24e709463f895060f8bd15a82ac57d7f6f2104190f2181"
+let nativeReleaseTag = "v1.5.0"
+let nativeReleaseChecksum = "3db505a8845d848979e43221aedfcd35492aca28de03819095e2497914634fed"
 let localNative = "native/MotionSwiftNative.xcframework"
 let nativeReleaseURL = "https://github.com/rxtech-lab/MotionSwift/releases/download/\(nativeReleaseTag)/"
   + "MotionSwiftNative-\(nativeReleaseTag).xcframework.zip"
