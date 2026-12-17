@@ -57,19 +57,23 @@ jobs:
       - *build
       - uses: apple-actions/import-codesign-certs@v7
         with:
-          p12-file-base64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
-          p12-password: ${{ secrets.P12_PASSWORD }}
+          p12-file-base64: ${{ secrets.RXCODE_BUILD_CERTIFICATE_BASE64 || secrets.BUILD_CERTIFICATE_BASE64 }}
+          p12-password: ${{ secrets.RXCODE_P12_PASSWORD || secrets.P12_PASSWORD }}
           keychain: extension-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Sign release
         env:
           TAG: ${{ inputs.tag }}
-          SIGNING_CERTIFICATE_NAME: ${{ secrets.SIGNING_CERTIFICATE_NAME }}
+          SIGNING_CERTIFICATE_NAME: ${{ secrets.RXCODE_SIGNING_CERTIFICATE_NAME || secrets.SIGNING_CERTIFICATE_NAME }}
           EXTENSION_PRIVATE_KEY: ${{ secrets.RXCODE_EXTENSION_PRIVATE_KEY }}
           EXTENSION_KEY_ID: ${{ secrets.RXCODE_EXTENSION_KEY_ID }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_ID_PWD: ${{ secrets.APPLE_ID_PWD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_ID: ${{ secrets.RXCODE_APPLE_ID || secrets.APPLE_ID }}
+          APPLE_ID_PWD: ${{ secrets.RXCODE_APPLE_ID_PWD || secrets.APPLE_ID_PWD }}
+          APPLE_TEAM_ID: ${{ secrets.RXCODE_APPLE_TEAM_ID || secrets.APPLE_TEAM_ID }}
         run: |
+          if [[ "$APPLE_TEAM_ID" != T7GYB573Y6 ]]; then
+            echo "::error::RxCode extensions require the Rxlab LIMITED Developer ID and notarization team T7GYB573Y6."
+            exit 1
+          fi
           test -n "$SIGNING_CERTIFICATE_NAME" && test -n "$EXTENSION_PRIVATE_KEY" || exit 1
           bash scripts/rxcode-package.sh "$RUNNER_TEMP/package" "${TAG#v}"
       - *fixture

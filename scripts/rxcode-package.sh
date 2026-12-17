@@ -6,6 +6,10 @@ cd "$(dirname "$0")/.."
 out=$1
 version=$2
 signer=${SIGNING_CERTIFICATE_NAME:--}
+if [[ -n ${EXTENSION_PRIVATE_KEY:-} && "$signer" == - ]]; then
+  echo "A release signing key requires a Developer ID identity." >&2
+  exit 1
+fi
 mkdir -p "$out"
 stage=$(mktemp -d "$out/stage.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
@@ -41,9 +45,15 @@ done
 codesign "${options[@]}" --preserve-metadata=entitlements "$service"
 codesign "${options[@]}" "$app"
 if [[ "$signer" != - ]]; then
+  # Match RxCode's installation check before reserving an immutable candidate version.
+  requirement='=anchor apple generic and certificate leaf[subject.OU] = "T7GYB573Y6" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
+  for bundle in "$service" "$app"; do
+    codesign --verify --all-architectures --strict --deep -R "$requirement" "$bundle"
+  done
   ditto -c -k --norsrc --keepParent "$app" "$stage/notary.zip"
   xcrun notarytool submit "$stage/notary.zip" --apple-id "$APPLE_ID" --password "$APPLE_ID_PWD" --team-id "$APPLE_TEAM_ID" --wait
   xcrun stapler staple "$app"
+  xcrun stapler validate "$app"
 fi
 "$RXCODE_CLI" package "$app" --output "$out/MotionSwift.zip" > "$out/metadata.json"
 if [[ -z ${EXTENSION_PRIVATE_KEY:-} ]]; then
