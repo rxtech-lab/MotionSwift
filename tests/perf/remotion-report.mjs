@@ -50,8 +50,16 @@ function compare(item, record) {
   if (record.phase !== 'complete' && !record.error) missing.unshift('stopped during ' + (record.phase || 'collection'));
   if (!record.runner?.node || !record.runner?.arch || !record.runner?.macOS) missing.push('missing runner details');
   const failures = [...base.failures, ...head.failures];
-  const known = failures.length && failures.every(f =>
-    f.stage === item.knownFailure?.stage && f.diagnostic === item.knownFailure.diagnostic);
+  // A compiler improvement can expose the next limitation in a pinned project.
+  // Only the base may still stop at the previous diagnostic.
+  const expected = item.knownFailure;
+  const matches = (revision, diagnostic) => {
+    const count = revision.legacy || expected.stage === 'frame' ? 1 : 3;
+    return diagnostic && revision.failures.length === count &&
+      revision.failures.every(f => f.stage === expected.stage && f.diagnostic === diagnostic);
+  };
+  const known = expected && matches(head, expected.diagnostic) &&
+    (matches(base, expected.diagnostic) || matches(base, expected.previousBaseDiagnostic));
   let verdict = 'Supported';
   let pass = !missing.length;
   if (base.passed && head.failures.length) {
