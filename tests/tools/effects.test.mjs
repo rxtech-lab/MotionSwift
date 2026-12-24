@@ -62,6 +62,17 @@ test('the shipped SVG renderer calibrates inherited and animated dashes per geom
   assert.match(draw('path',{d:'M0 0H100',style:{strokeDashoffset:'50%'}}),/stroke-dashoffset="50%"/);
 });
 
+test('SVG hit testing follows the cascaded root pointer-events value only',()=>{
+  const overlay=svg.host(node('svg',{pointerEvents:'auto',style:{pointerEvents:'none'}}));
+  assert.equal(overlay.style.pointerEvents,'none');
+  assert.match(overlay.src,/pointer-events="none"/);
+
+  const sheet=node('style',{},[{...node('#text'),text:'svg { pointer-events: auto }'}]);
+  const interactive=svg.host(node('svg',{pointerEvents:'none'},[sheet,node('g',{pointerEvents:'none'})]));
+  assert.equal(interactive.style.pointerEvents,'auto');
+  assert.equal(svg.host(node('svg',{pointerEvents:'visiblePainted'})).style.pointerEvents,undefined);
+});
+
 test('SVG CSS stays local, cascades by specificity and separates root layout from paint',()=>{
   const text=text=>({...node('#text'),text});
   const root=node('svg',{xmlns:'http://www.w3.org/2000/svg',width:200,height:60,

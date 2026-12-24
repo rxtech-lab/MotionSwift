@@ -222,6 +222,8 @@ function host(node) {
       if (value==='inherit' && presentation.has(key)) delete props[key];
       else props[key] = validate(key,value,type);
     }
+    // The editor hit-tests the outer box and only supports auto and none.
+    if (root && ['auto','none'].includes(props.pointerEvents)) layout.pointerEvents = props.pointerEvents;
     const dash = {
       array: props.strokeDasharray ?? parent.dash.array,
       offset: props.strokeDashoffset ?? parent.dash.offset,
