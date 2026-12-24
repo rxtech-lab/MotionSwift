@@ -55,7 +55,8 @@ This verifies image compatibility, not live map services or authorization.
 | `div`, `span`, `p`, `h1`–`h6`, `section`, `header`, `footer`, `main` | ✅ | All are boxes. Text elements get user-agent defaults (margins, font sizes) that match Chrome. |
 | `img` | ✅ | Same path as `<Img>`. |
 | `svg` + `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `g`, `defs`, `linearGradient`, `radialGradient`, `stop`, `clipPath`, `mask` | 🟡 partial | React commits a validated vector island to SkSVG. Only its root has a Yoga/editor box. The supported fixture subset passes the strict Remotion raster gate on CPU and Metal; this does not cover arbitrary SVG documents. |
-| Inline SVG `text`, `tspan`, `pattern`, `use`, `image`, `foreignObject`, `filter`, SMIL | ⛔ | Never substitute SVG text for HTML paragraph layout. Legacy XML construction into data-URI images remains separate. |
+| Inline SVG `text`, `tspan`, `textPath`, `pattern`, `use`, `filter`, `style` | 🟡 partial | Local fragment references, SkSVG text and filter primitives, and scoped CSS. See the SVG contract below. |
+| Inline SVG `image`, `foreignObject`, scripts, SMIL | ⛔ | Use Remotion media components and frame-driven animation. |
 | External `.svg` via `<Img src>` | 🟡 partial | `objectFit: contain`, staged/public files or HTTP(S) URLs ending in `.svg`; SkSVG image contract. The external SVG fixture passes strict raster checks on CPU and Metal. Existing SVG data-URI delivery retains its original raster path. |
 | `canvas` | ⛔ | |
 | R3F elements inside `<ThreeCanvas>` (`mesh`, `group`, `primitive`, `*Geometry`, `mesh*Material`, lights, `color`/`fog` attachments) | 🟡 | Drawn by the native 3D renderer; see [3D support](three-d.md). |
@@ -64,7 +65,7 @@ This verifies image compatibility, not live map services or authorization.
 
 ## CSS subset
 
-Only inline `style` props are supported in v1. `className` with Tailwind is planned for a later phase as a compile-time transform from Tailwind classes to inline styles. Stylesheets, selectors, and the cascade are not supported. Inheritance is supported only for text properties (`color`, `font-*`, `line-height`, `letter-spacing`, `text-align`, `text-transform`, `white-space`).
+HTML layout supports inline `style` props. Inline SVG has a separate scoped CSS implementation. `className` with Tailwind is planned for a later phase as a compile-time transform from Tailwind classes to inline styles. HTML stylesheets, selectors, and the cascade are not supported. Inheritance is supported only for text properties (`color`, `font-*`, `line-height`, `letter-spacing`, `text-align`, `text-transform`, `white-space`).
 
 | Area | Properties | Phase |
 |---|---|---|
@@ -98,7 +99,7 @@ Lint runs on the bundle input before render and in the agent's generation loop. 
 | `ms/unsupported-element` | `<canvas>`, `<iframe>`, `<table>` |
 | `ms/unsupported-css-property` | `display: 'grid'`, `position: 'fixed'` |
 | `ms/unsupported-css-value` | `filter: 'url(#f)'` |
-| `ms/no-classname` | `className` (until Tailwind support lands) |
+| `ms/no-classname` | `className` outside supported SVG tags |
 | `ms/no-nondeterminism` | `Math.random()`, `Date.now()`, `new Date()` without arguments |
 | `ms/no-raw-media` | `<video>`, `<audio>` |
 | `ms/unsupported-package` | importing `@remotion/three`, `@remotion/lottie`, ... |
@@ -160,15 +161,40 @@ String-valued declarations describe a grammar, not support for arbitrary browser
 | `transform` | Existing 2D functions plus scaleX/Y/Z, skewX/Y, rotateX/Y/Z, translateZ/3d, scale3d, matrix/matrix3d and perspective(px); CSS source-order 4×4 multiplication projected onto a flat element plane. | `transformStyle: preserve-3d`, ancestor `perspective`, backface visibility, shared depth sorting. `perspective()` is a transform-list function, not the ancestor property. |
 | Advanced HTML text | `letterSpacing` accepts numbers, `px`, `em`, `0` and `normal`; `lineHeight` accepts numbers, `%`, `px` and `normal`; `whiteSpace: nowrap` keeps single-line paragraphs unwrapped. | `textShadow`, text stroke, ellipsis/clamp, tabular numerals and background-clip:text remain rejected. No SVG approximation is used. |
 
-Inline SVG accepts the presentation attributes declared in `jsx-runtime.d.ts`: geometry, fill/stroke,
-opacity, SVG transforms, dash animation, gradients, local clip/mask references and viewBox sizing.
-React/frame-driven changes are committed on every sample, including reverse seeks. Descendants are
-serialized into one atomic vector document and do not appear as individually editable layout boxes.
-Unknown elements/attributes, nonfinite numeric attributes, event handlers, external resource references,
-CSS styles outside the declared presentation subset, scripts and foreign HTML fail with `ms/unsupported-*`.
-SVG `text`/`pattern` declarations are retained solely for existing user XML serializers that create data-URI
-images; they are rejected as inline hosts. External images retain the earlier SkSVG image behavior,
-including its separate SVG text normalization. This is not HTML text support.
+### Inline SVG in TSX
+
+Each `<svg>` subtree is sampled again on every frame, including reverse seeks. Only its outer box
+participates in Yoga and the editor. Set layout, opacity and CSS transforms on the root style.
+SVG paint and font styles on that same root reach its descendants.
+
+```tsx
+const progress = Math.min(1, useCurrentFrame() / 30);
+return <svg width={240} height={40} viewBox="0 0 240 40" style={{fill: 'none'}}>
+  <style>{'.draw { stroke: #3377ff; stroke-width: 8px; }'}</style>
+  <path className="draw" d="M20 20H220" pathLength={1}
+    strokeDasharray={1} style={{strokeDashoffset: 1 - progress}} />
+</svg>;
+```
+
+- Positive `pathLength` calibrates numeric and px dash lengths and offsets, including inherited values,
+  on paths, lines, circles, ellipses, rectangles, polylines and polygons. Percentages stay relative to
+  the viewport. Curved lengths are approximate. Use a positive length for predictable results.
+- Use React attribute names or hyphenated presentation attributes. Paint accepts named colors,
+  hex with optional alpha, RGB(A), HSL(A), `currentColor`, and local `url(#id)` references.
+  Both `href` and `xlinkHref` resolve local IDs. Text is escaped before serialization.
+- Inline styles override presentation attributes and ordinary stylesheet rules. Local `<style>`
+  supports type, universal, class, ID, compound, descendant, child and comma-separated selectors,
+  specificity, source order, `!important` and simple inherited `var(--name, fallback)` values.
+  Child transforms support SVG syntax plus px translation and CSS rotation angles.
+- [Supported elements](../js/remotion-shim/svg-elements.js) include local paint servers, text runs
+  and SkSVG filter primitives. Rendering depends on SkSVG and available fonts. Some presentation
+  hints, including `vectorEffect` and `paintOrder`, can be serialized without a native visual effect.
+  The React types cover more values than the renderer implements.
+- There is no external CSS, browser layout inside SVG, CSS animation, pseudo-selector or at-rule
+  support. Use frame-driven props for animation. Event handlers, scripts, foreign HTML, external
+  resource references and unknown elements are rejected. External SVG images keep their separate
+  SkSVG image contract.
+
 
 The precompiled package graph exposes only:
 

@@ -1,4 +1,5 @@
 import {parse} from '@babel/parser';
+import svgElements from '../remotion-shim/svg-elements.js';
 const THREE_ELEMENTS = new Set(['group', 'object3D', 'mesh', 'primitive', 'ambientLight', 'directionalLight', 'pointLight',
   'spotLight', 'hemisphereLight', 'color', 'fog', 'fogExp2', 'boxGeometry', 'sphereGeometry', 'planeGeometry',
   'cylinderGeometry', 'coneGeometry', 'torusGeometry', 'torusKnotGeometry', 'circleGeometry', 'ringGeometry',
@@ -7,7 +8,7 @@ const THREE_ELEMENTS = new Set(['group', 'object3D', 'mesh', 'primitive', 'ambie
 export function inspect(source, file, subset) {
   const diagnostics = [];
   function lint(ast, file) {
-    function visit(node) {
+    function visit(node, svgStyle = false) {
       if (!node || typeof node !== "object") return;
       const fail = (rule, message) => diagnostics.push({ rule, file, message });
       if (node.type === "JSXOpeningElement") {
@@ -25,20 +26,19 @@ export function inspect(source, file, subset) {
         else if (
           name &&
           name[0] === name[0].toLowerCase() &&
-          // SVG vector islands are validated when committed; text/pattern remain XML-only.
-          !["div", "span", "p", "h1", "h2", "h3", "h4", "h5", "h6", "br", "section", "header", "footer", "main", "strong", "b", "em", "i", "img", "svg", "g", "defs", "path", "rect", "circle",
-            "ellipse", "line", "polyline", "polygon", "clipPath", "mask", "text", "radialGradient", "linearGradient", "stop", "pattern"].includes(name) &&
+          !svgElements.has(name) &&
+          !["div", "span", "p", "h1", "h2", "h3", "h4", "h5", "h6", "br", "section", "header", "footer", "main", "strong", "b", "em", "i", "img"].includes(name) &&
           // React Three Fiber elements; the native 3D renderer validates their props inside <ThreeCanvas>.
           !THREE_ELEMENTS.has(name)
         )
           fail("ms/unsupported-element", `${name} is not implemented`);
         for (const attr of node.attributes || [])
-          if (["className", "dangerouslySetInnerHTML"].includes(attr.name?.name))
+          if (attr.name?.name === "dangerouslySetInnerHTML" || (attr.name?.name === "className" && !svgElements.has(name)))
             fail("ms/no-classname", "Only inline styles are supported");
       }
       if (
         node.type === "ObjectProperty" &&
-        (node.key.value ?? node.key.name) === "display" &&
+        !svgStyle && (node.key.value ?? node.key.name) === "display" &&
         node.value.type === "StringLiteral" &&
         !["flex", "inline-flex", "inline", "inline-block", "none"].includes(node.value.value)
       )
@@ -50,9 +50,10 @@ export function inspect(source, file, subset) {
         !["relative", "absolute"].includes(node.value.value)
       )
         fail("ms/unsupported-css-value", "Only relative/absolute is supported");
+      const inSVG = svgStyle || (node.type === "JSXOpeningElement" && svgElements.has(node.name.name));
       for (const value of Object.values(node)) {
-        if (Array.isArray(value)) value.forEach(visit);
-        else if (value && typeof value === "object") visit(value);
+        if (Array.isArray(value)) value.forEach(child => visit(child, inSVG));
+        else if (value && typeof value === "object") visit(value, inSVG);
       }
     }
     visit(ast);
