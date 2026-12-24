@@ -81,6 +81,16 @@ test('requires matching pins, all samples and precise failure evidence, includin
   assert.equal(report(record(item, expected, expected)).pass, true);
   assert.match(report(record(item, expected, expected)).markdown, /Known limitation/);
   assert.equal(report(record(item, expected, failure(item.knownFailure.diagnostic + ' and another failure'))).pass, false);
+  const previous = failure(item.knownFailure.previousBaseDiagnostic);
+  assert.equal(report(record(item, previous, expected)).pass, true);
+  assert.equal(report(record(item, expected, previous)).pass, false);
+  assert.equal(report(record(item, previous, previous)).pass, false);
+  const mixed = failure(item.knownFailure.previousBaseDiagnostic);
+  mixed.lists[1] = expected.lists[1];
+  assert.equal(report(record(item, mixed, expected)).pass, false);
+  mixed.lists[1] = passingList(92, 1);
+  mixed.frame = {status: 'passed'};
+  assert.equal(report(record(item, mixed, expected)).pass, false);
   const wrongStage = passing([1, 2, 3]);
   wrongStage.frame = {status: 'failed', diagnostic: item.knownFailure.diagnostic};
   assert.match(report(record(item, expected, wrongStage)).markdown, /Unexpected failure/);

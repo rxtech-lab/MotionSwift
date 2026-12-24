@@ -36,6 +36,8 @@ try {
   }
   const serveUrl = await bundle({entryPoint: path.join(project, entry), publicDir,
     webpackOverride: config => ({...config, resolve: {...config.resolve, alias: {...config.resolve?.alias,
+      // The map reference imports the SVG shim from outside the tests package.
+      '@remotion/paths': path.join(testRoot, 'node_modules/@remotion/paths'),
       '@motionswift/map': path.join(testRoot, railway ? 'tools/map-browser-pinned.cjs' : 'tools/map-browser-reference.cjs'),
     }}}),
   });

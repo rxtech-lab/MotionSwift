@@ -150,3 +150,12 @@ test('media components expose source-backed timeline and style edits', () => {
     assert.equal(inverse.source, source);
   }
 });
+
+test('portable inspection permits scoped SVG CSS, text, paint servers and filters', () => {
+  const entry = 'input.tsx';
+  const files = {[entry]: fs.readFileSync(path.join(repo, 'tests/compiler-fixtures/svg-styles', entry), 'utf8')};
+  files[entry] += 'export const Effects = () => <svg><defs><pattern id="dots"/><filter id="n"><feTurbulence baseFrequency=".1"/><feColorMatrix type="saturate" values=".5"/></filter></defs></svg>;';
+  const graph = JSON.parse(portable.compile(JSON.stringify({files,entry,stamp:true,vendor:vendorInfo().specifiers})));
+  assert.match(graph.modules[entry].code,/pathLength/);
+  assert.match(graph.modules[entry].code,/feTurbulence/);
+});

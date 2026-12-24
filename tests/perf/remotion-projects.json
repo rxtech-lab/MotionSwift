@@ -22,7 +22,8 @@
     "composition": "bar-chart-anim",
     "knownFailure": {
       "stage": "compile",
-      "diagnostic": "ms/unsupported-element src/pixel-kit/fx.tsx: feColorMatrix is not implemented\nms/unsupported-element src/pixel-kit/fx.tsx: feTurbulence is not implemented\nms/unsupported-element src/pixel-kit/fx.tsx: filter is not implemented"
+      "diagnostic": "ms/unsupported-css-value src/components/kpi-counter/KpiCounter.tsx: Only flex/inline-flex, leaf inline/inline-block flex items, and none are supported\nms/unsupported-css-value src/components/kpi-counter/KpiCounter.tsx: Only flex/inline-flex, leaf inline/inline-block flex items, and none are supported",
+      "previousBaseDiagnostic": "ms/unsupported-element src/pixel-kit/fx.tsx: feColorMatrix is not implemented\nms/unsupported-element src/pixel-kit/fx.tsx: feTurbulence is not implemented\nms/unsupported-element src/pixel-kit/fx.tsx: filter is not implemented"
     }
   }
 ]

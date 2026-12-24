@@ -49,3 +49,31 @@ import Testing
   }
   #expect(try extent(spacing: 8) - extent(spacing: 0) >= 15)
 }
+
+@Test func inlineSVGCalibratesInheritedDashesAcrossSeeks() throws {
+  let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent()
+  let project = repository.appendingPathComponent("tests/compiler-fixtures/svg-styles")
+  let runtime = try Runtime(bundle: Compiler(repository: repository).compile(
+    project: project, entry: "input.tsx"))
+  let composition = try #require(runtime.compositions().first)
+  for backend in Backend.allCases {
+    let renderer = try Renderer(width: composition.width, height: composition.height, backend: backend)
+    for frame in [1, 0, 2, 1] {
+      let node = try runtime.frame(composition: composition, number: frame)
+      try renderer.draw(node, composition: composition)
+      let pixels = try renderer.pixels()
+      func pixel(_ x: Int, _ y: Int) -> [UInt8] {
+        let offset = (y * composition.width + x) * 4
+        return Array(pixels[offset..<offset + 4])
+      }
+      // Each frame adds 100 units to the stroke, starting at x=20.
+      let blue: [UInt8] = [51, 119, 255, 255]
+      let clear: [UInt8] = [0, 0, 0, 0]
+      #expect(pixel(40, 20) == (frame >= 1 ? blue : clear))
+      #expect(pixel(140, 20) == (frame == 2 ? blue : clear))
+      #expect(pixel(20, 58) == [36, 211, 154, 255])
+      #expect(pixel(50, 90)[3] == 153)
+    }
+  }
+}
