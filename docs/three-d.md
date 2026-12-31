@@ -54,6 +54,69 @@ export const Scene = () => {
 
 Drive all animation from `useCurrentFrame()`. Every frame is evaluated independently in a fresh React tree, as in a parallel Remotion render. Set the camera every frame in `useLayoutEffect`; values set in an earlier frame do not carry over.
 
+## Live render textures and shaders
+
+MotionSwift extends `@remotion/three` with `RenderTexture`. Each pass is a direct child of a
+`ThreeCanvas`, owns its camera and `useThree()` context, and follows the current composition
+frame. A monitor can sample a live scene and keep its normal lighting and specular highlights.
+
+```tsx
+import {ThreeCanvas, RenderTexture} from '@remotion/three';
+import {useCurrentFrame} from 'remotion';
+
+export function Monitor() {
+  const frame = useCurrentFrame();
+  const uniforms = {
+    uFeed: {value: 'cameraA'},
+    uCrop: {value: [0, 0, 1, 1]},
+    uPower: {value: 1.3},
+  };
+  return <ThreeCanvas width={1280} height={720}>
+    <RenderTexture name="cameraA" width={640} height={360} camera={{position: [0, 0, 3]}}>
+      <mesh rotation-y={frame / 30}><boxGeometry/><meshBasicMaterial color="orange"/></mesh>
+    </RenderTexture>
+    <mesh>
+      <planeGeometry args={[8, 4.5]}/>
+      <meshStandardMaterial color="black" roughness={0.09} emissiveShader={{uniforms, fragmentShader: `
+        uniform sampler2D uFeed; uniform vec4 uCrop; uniform float uPower;
+        void main() {
+          totalEmissiveRadiance = min(texture2D(uFeed, uCrop.xy + vAt * uCrop.zw).rgb, vec3(30.0)) * uPower;
+        }`}}/>
+    </mesh>
+  </ThreeCanvas>;
+}
+```
+
+Use `map="cameraA"` on basic or lit materials for color, or `emissiveMap="cameraA"` with
+`emissive="white"` on lit materials. The emissive hook can read `vAt` or `vUv` and writes
+`totalEmissiveRadiance` in linear space before tone mapping. The same GLSL statement and
+uniforms can be used in a three.js emissive shader chunk in the browser. The pass declaration
+and named bindings are MotionSwift extensions. Browser code binds its own WebGL render target.
+
+For a custom vertex and fragment pair use `<shaderMaterial uniforms={...} vertexShader={...}
+fragmentShader={...}/>`. Omitting the vertex source projects the mesh and passes `varying vec2 vUv`.
+Shader source is parsed as a bounded GLSL ES subset and compiled to Metal. A program can use
+
+- `float`, `vec2`, `vec3`, `vec4`, uniforms with `{value: ...}`, varyings, local assignments,
+  arithmetic, swizzles and math functions including `mix`, `clamp`, `smoothstep`, `sin`, `pow` and `dot`.
+- `position`, `normal`, `uv`, `projectionMatrix`, `modelViewMatrix` and `gl_Position` in the vertex stage.
+- Up to eight fragment `sampler2D` uniforms naming passes, `texture2D` or `texture`, `gl_FragCoord`
+  and `gl_FragColor`. Include `#include <tonemapping_fragment>` and `#include <colorspace_fragment>`
+  to apply the canvas conversions. Otherwise the fragment writes its output directly.
+
+Declare each variable separately and assign outputs in `void main()`. Control flow, arbitrary
+functions, macros, raw Metal source and arbitrary three.js `onBeforeCompile` callbacks are unsupported.
+Each stage accepts up to 16 KiB and 2,048 tokens. A material can bind up to 64 uniforms.
+Change uniform values per frame to reuse compiled programs.
+
+Passes run in declaration order in the same Metal command buffer. Reference only earlier passes
+within this canvas. A name starts with an ASCII letter or underscore and may contain letters,
+digits, underscores, periods and hyphens (96 characters maximum). Use up to 16 passes, each
+1–4096 pixels per dimension, up to 16,777,216 pixels combined. Pass sizes are independent of
+canvas DPR. Targets are linear RGBA16F with bilinear filtering and clamped UVs. Their storage
+is reused and cleared for every frame, including backward seeks. No video or intermediate CPU
+readback is required.
+
 ## Supported API
 
 | Area | Supported | Notes |
@@ -63,7 +126,7 @@ Drive all animation from `useCurrentFrame()`. Every frame is evaluated independe
 | Camera | Default `PerspectiveCamera`: `position`, `rotation`, `quaternion`, `up`, `lookAt()`, `fov`, `near`, `far`, `zoom`, `aspect` | `<perspectiveCamera>` elements are rejected by the compiler with a hint to use `useThree`. The projection is derived from the current fields, so `updateProjectionMatrix()` is optional. |
 | Objects | `group`, `object3D`, `mesh`, `primitive` (USD models) | `position`, `rotation`, `quaternion`, `scale`, pierced props such as `position-x`/`rotation-y`, `visible`, `renderOrder`. Event handlers are ignored. |
 | Geometry | `box`, `sphere`, `plane`, `cylinder`, `cone`, `torus`, `torusKnot`, `circle`, `ring`, `icosahedron`, `octahedron`, `tetrahedron`, `dodecahedron` (`…Geometry` with `args`) | Generated natively. Buffers are bit-identical to three.js r187 (`tests/three/geometry-hashes.json`). |
-| Materials | `meshBasicMaterial`, `meshLambertMaterial`, `meshPhongMaterial`, `meshStandardMaterial`, `meshPhysicalMaterial`, `meshNormalMaterial` | `color`, `emissive`, `emissiveIntensity`, `roughness`, `metalness`, `ior`, `specular`, `shininess`, `opacity`, `transparent`, `side` (`FrontSide`/`BackSide`/`DoubleSide`), `flatShading`, `toneMapped`, `depthTest`, `depthWrite`, `fog`, `visible`. Textures (`map`, …), `wireframe`, `vertexColors`, clearcoat, sheen, transmission and environment maps are rejected. |
+| Materials | `meshBasicMaterial`, `meshLambertMaterial`, `meshPhongMaterial`, `meshStandardMaterial`, `meshPhysicalMaterial`, `meshNormalMaterial` | `color`, `emissive`, `emissiveIntensity`, `roughness`, `metalness`, `ior`, `specular`, `shininess`, `opacity`, `transparent`, `side` (`FrontSide`/`BackSide`/`DoubleSide`), `flatShading`, `toneMapped`, `depthTest`, `depthWrite`, `fog`, `visible`. Named live render textures and GLSL materials are described above. Image and video textures, `wireframe`, `vertexColors`, clearcoat, sheen, transmission and environment maps are rejected. |
 | Lights | `ambientLight`, `hemisphereLight`, `directionalLight`, `pointLight` (`distance`, `decay`), `spotLight` (`angle`, `penumbra`, `distance`, `decay`) | Physical light units as in three.js r155+. Directional and spot lights aim at the origin; `target` is rejected. No shadows. |
 | Scene | `<color attach="background">`, `<fog attach="fog">`, `<fogExp2 attach="fog">` | |
 | `three` | `Color` (CSS names, hex, `rgb()`, `hsl()`, `setHSL`, `lerp`…), `Vector2/3`, `Euler`, `Quaternion`, `MathUtils`, side and color-space constants | A math subset with three.js's float64 operation order. Rendering classes are not provided; use JSX elements. |

@@ -6,14 +6,16 @@ import MotionCore
 struct Mesh3D {
   var positions: [Float]
   var normals: [Float]
+  var uvs: [Float]
   var indices: [UInt32]?
   /// Geometry bounding-sphere center (bounding-box center, as in three.js) used for draw ordering.
   var center: SIMD3<Double>
 
-  init(positions: [Float], normals: [Float], indices: [UInt32]?) {
+  init(positions: [Float], normals: [Float], indices: [UInt32]?, uvs: [Float] = []) {
     self.positions = positions
     self.normals = normals
     self.indices = indices
+    self.uvs = uvs
     var low = SIMD3<Double>(repeating: .infinity), high = SIMD3<Double>(repeating: -.infinity)
     for index in stride(from: 0, to: positions.count, by: 3) {
       let point = SIMD3<Double>(Double(positions[index]), Double(positions[index + 1]), Double(positions[index + 2]))
@@ -33,13 +35,15 @@ private struct Buffers {
   var positions: [Double] = []
   var normals: [Double] = []
   var indices: [UInt32] = []
+  var uvs: [Float] = []
 
-  mutating func vertex(_ x: Double, _ y: Double, _ z: Double, normal: SIMD3<Double>) {
+  mutating func vertex(_ x: Double, _ y: Double, _ z: Double, normal: SIMD3<Double>, uv: (Double, Double)) {
     positions += [x, y, z]
     normals += [normal.x, normal.y, normal.z]
+    uvs += [Float(uv.0), Float(uv.1)]
   }
 
-  var mesh: Mesh3D { Mesh3D(positions: positions.map(Float.init), normals: normals.map(Float.init), indices: indices) }
+  var mesh: Mesh3D { Mesh3D(positions: positions.map(Float.init), normals: normals.map(Float.init), indices: indices, uvs: uvs) }
 }
 
 /// `Vector3.normalize()`: multiply by the reciprocal length, as three.js does.
@@ -113,7 +117,8 @@ extension GeometryFactory {
           vector[w] = depthHalf
           var normal = [0.0, 0.0, 0.0]
           normal[w] = depth > 0 ? 1 : -1
-          buffers.vertex(vector[0], vector[1], vector[2], normal: SIMD3(normal[0], normal[1], normal[2]))
+          buffers.vertex(vector[0], vector[1], vector[2], normal: SIMD3(normal[0], normal[1], normal[2]),
+            uv: (Double(ix) / Double(gridX), 1 - Double(iy) / Double(gridY)))
         }
       }
       for iy in 0..<gridY {
@@ -150,7 +155,8 @@ extension GeometryFactory {
         let u = Double(ix) / Double(widthSegments)
         let phi = phiStart + u * phiLength
         let x = -ringRadius * cos(phi), z = ringRadius * sin(phi)
-        buffers.vertex(x, y, z, normal: normalized(x, y, z))
+        let shift = iy == 0 && thetaStart == 0 ? 0.5 : (iy == heightSegments && thetaEnd == .pi ? -0.5 : 0)
+        buffers.vertex(x, y, z, normal: normalized(x, y, z), uv: (u + shift / Double(widthSegments), 1 - v))
         row.append(index)
         index += 1
       }
@@ -172,7 +178,8 @@ extension GeometryFactory {
     for iy in 0...gridY {
       let y = Double(iy) * segmentHeight - height / 2
       for ix in 0...gridX {
-        buffers.vertex(Double(ix) * segmentWidth - width / 2, -y, 0, normal: SIMD3(0, 0, 1))
+        buffers.vertex(Double(ix) * segmentWidth - width / 2, -y, 0, normal: SIMD3(0, 0, 1),
+          uv: (Double(ix) / Double(gridX), 1 - Double(iy) / Double(gridY)))
       }
     }
     for iy in 0..<gridY {
@@ -201,7 +208,7 @@ extension GeometryFactory {
         let theta = u * thetaLength + thetaStart
         let sinTheta = sin(theta), cosTheta = cos(theta)
         buffers.vertex(radius * sinTheta, -v * height + halfHeight, radius * cosTheta,
-          normal: normalized(sinTheta, slope, cosTheta))
+          normal: normalized(sinTheta, slope, cosTheta), uv: (u, 1 - v))
         row.append(index)
         index += 1
       }
@@ -219,13 +226,14 @@ extension GeometryFactory {
       let radius = top ? radiusTop : radiusBottom
       let sign: Double = top ? 1 : -1
       for _ in 1...radialSegments {
-        buffers.vertex(0, halfHeight * sign, 0, normal: SIMD3(0, sign, 0))
+        buffers.vertex(0, halfHeight * sign, 0, normal: SIMD3(0, sign, 0), uv: (0.5, 0.5))
         index += 1
       }
       let centerEnd = index
       for x in 0...radialSegments {
         let theta = Double(x) / Double(radialSegments) * thetaLength + thetaStart
-        buffers.vertex(radius * sin(theta), halfHeight * sign, radius * cos(theta), normal: SIMD3(0, sign, 0))
+        buffers.vertex(radius * sin(theta), halfHeight * sign, radius * cos(theta), normal: SIMD3(0, sign, 0),
+          uv: (cos(theta) * 0.5 + 0.5, sin(theta) * 0.5 * sign + 0.5))
         index += 1
       }
       for x in 0..<UInt32(radialSegments) {
@@ -251,7 +259,8 @@ extension GeometryFactory {
       for i in 0...tubularSegments {
         let u = Double(i) / Double(tubularSegments) * arc
         let x = (radius + tube * cos(v)) * cos(u), y = (radius + tube * cos(v)) * sin(u), z = tube * sin(v)
-        buffers.vertex(x, y, z, normal: normalized(x - radius * cos(u), y - radius * sin(u), z))
+        buffers.vertex(x, y, z, normal: normalized(x - radius * cos(u), y - radius * sin(u), z),
+          uv: (Double(i) / Double(tubularSegments), Double(j) / Double(radialSegments)))
       }
     }
     let stride = UInt32(tubularSegments + 1)
@@ -290,7 +299,8 @@ extension GeometryFactory {
         let x = p1.x + (cx * normal.x + cy * binormal.x)
         let y = p1.y + (cx * normal.y + cy * binormal.y)
         let z = p1.z + (cx * normal.z + cy * binormal.z)
-        buffers.vertex(x, y, z, normal: normalized(x - p1.x, y - p1.y, z - p1.z))
+        buffers.vertex(x, y, z, normal: normalized(x - p1.x, y - p1.y, z - p1.z),
+          uv: (Double(i) / Double(tubularSegments), Double(j) / Double(radialSegments)))
       }
     }
     let stride = UInt32(radialSegments + 1)
@@ -305,10 +315,11 @@ extension GeometryFactory {
 
   static func circle(_ radius: Double, _ segments: Int, _ thetaStart: Double, _ thetaLength: Double) -> Mesh3D {
     var buffers = Buffers()
-    buffers.vertex(0, 0, 0, normal: SIMD3(0, 0, 1))
+    buffers.vertex(0, 0, 0, normal: SIMD3(0, 0, 1), uv: (0.5, 0.5))
     for segment in 0...segments {
       let angle = thetaStart + Double(segment) / Double(segments) * thetaLength
-      buffers.vertex(radius * cos(angle), radius * sin(angle), 0, normal: SIMD3(0, 0, 1))
+      buffers.vertex(radius * cos(angle), radius * sin(angle), 0, normal: SIMD3(0, 0, 1),
+        uv: (0.5 + 0.5 * cos(angle), 0.5 + 0.5 * sin(angle)))
     }
     for index in 1...UInt32(segments) { buffers.indices += [index, index + 1, 0] }
     return buffers.mesh
@@ -322,7 +333,8 @@ extension GeometryFactory {
     for _ in 0...phiSegments {
       for i in 0...thetaSegments {
         let angle = thetaStart + Double(i) / Double(thetaSegments) * thetaLength
-        buffers.vertex(radius * cos(angle), radius * sin(angle), 0, normal: SIMD3(0, 0, 1))
+        buffers.vertex(radius * cos(angle), radius * sin(angle), 0, normal: SIMD3(0, 0, 1),
+          uv: (0.5 + 0.5 * radius * cos(angle) / outerRadius, 0.5 + 0.5 * radius * sin(angle) / outerRadius))
       }
       radius += step
     }
@@ -390,7 +402,27 @@ extension GeometryFactory {
       normals[index + 1] = Float(n.y)
       normals[index + 2] = Float(n.z)
     }
-    return Mesh3D(positions: positions, normals: normals, indices: nil)
+    return Mesh3D(positions: positions, normals: normals, indices: nil, uvs: polyhedronUVs(buffer))
+  }
+
+  private static func polyhedronUVs(_ positions: [Double]) -> [Float] {
+    var result: [Float] = []
+    for face in stride(from: 0, to: positions.count, by: 9) {
+      let x = positions[face] + positions[face + 3] + positions[face + 6]
+      let z = positions[face + 2] + positions[face + 5] + positions[face + 8]
+      let angle = atan2(z, -x)
+      var coords: [SIMD2<Double>] = []
+      for index in stride(from: face, to: face + 9, by: 3) {
+        let x = positions[index], y = positions[index + 1], z = positions[index + 2]
+        var u = atan2(z, -x) / (2 * .pi) + 0.5
+        if angle < 0 && u == 1 { u -= 1 }
+        if x == 0 && z == 0 { u = angle / (2 * .pi) + 0.5 }
+        coords.append(SIMD2(u, 0.5 - atan2(-y, hypot(x, z)) / .pi))
+      }
+      let seam = coords.contains { $0.x > 0.9 } && coords.contains { $0.x < 0.1 }
+      for uv in coords { result += [Float(uv.x + (seam && uv.x < 0.2 ? 1 : 0)), Float(uv.y)] }
+    }
+    return result
   }
 }
 

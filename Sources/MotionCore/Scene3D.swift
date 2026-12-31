@@ -57,9 +57,23 @@ public struct Scene3D: Codable, Sendable, Equatable {
     }
   }
 
+  public struct RenderTexture: Codable, Sendable, Equatable {
+    public let name: String
+    public let scene: Scene3D
+  }
+
+  public struct Shader: Codable, Sendable, Equatable {
+    public let vertexShader: String?
+    public let fragmentShader: String
+    public var uniforms: [String: JSONValue]
+  }
+
   public struct Material: Codable, Sendable, Equatable {
-    /// `basic`, `lambert`, `phong`, `standard`, `physical` or `normal`.
+    /// `basic`, `lambert`, `phong`, `standard`, `physical`, `normal` or `shader`.
     public var type: String
+    public var map: String?
+    public var emissiveMap: String?
+    public var shader: Shader?
     public var color: [Double]
     public var emissive: [Double]
     public var emissiveIntensity: Double
@@ -146,6 +160,8 @@ public struct Scene3D: Codable, Sendable, Equatable {
   public var fog: Fog?
   public var camera: Camera
   public var objects: [Object]
+  /// Passes are local to this canvas and run in declaration order.
+  public var textures: [RenderTexture]?
 
   public static func decode(_ json: String) throws -> Scene3D {
     do {
@@ -160,6 +176,24 @@ public struct Scene3D: Codable, Sendable, Equatable {
   }
 
   public func validate() throws {
+    var available = Set<String>()
+    var pixels = 0
+    for pass in textures ?? [] {
+      let scene = pass.scene
+      guard !pass.name.isEmpty, pass.name.utf8.count <= 96, !available.contains(pass.name), available.count < 16,
+            scene.textures == nil, (1...4096).contains(scene.width), (1...4096).contains(scene.height),
+            scene.width == scene.width.rounded(), scene.height == scene.height.rounded() else {
+        throw MotionError("Invalid, nested or duplicate RenderTexture: \(pass.name)")
+      }
+      pixels += Int(scene.width * scene.height)
+      guard pixels <= 16_777_216 else { throw MotionError("RenderTexture pixel budget exceeded") }
+      try scene.validatePass(available: available)
+      available.insert(pass.name)
+    }
+    try validatePass(available: available)
+  }
+
+  private func validatePass(available: Set<String>) throws {
     guard width > 0, height > 0, width.isFinite, height.isFinite else { throw MotionError("ThreeCanvas size must be positive") }
     guard dpr.count == 2, dpr[0] > 0, dpr[1] >= dpr[0] else { throw MotionError("ThreeCanvas dpr must be a positive range") }
     guard camera.near > 0, camera.far > camera.near, camera.fov > 0, camera.fov < 180, camera.zoom > 0,
@@ -170,9 +204,21 @@ public struct Scene3D: Codable, Sendable, Equatable {
         throw MotionError("Invalid 3D transform on \(object.kind)")
       }
       if let material = object.material {
-        guard ["basic", "lambert", "phong", "standard", "physical", "normal"].contains(material.type),
+        let lit = ["lambert", "phong", "standard", "physical"].contains(material.type)
+        guard lit || ["basic", "normal", "shader"].contains(material.type),
+          material.type == "shader" ? material.shader != nil : material.shader == nil || lit && material.shader?.vertexShader == nil,
+          material.map == nil || lit || material.type == "basic", material.emissiveMap == nil || lit,
           (0...1).contains(material.opacity), (0...2).contains(material.side)
         else { throw MotionError("Unsupported 3D material: \(material.type)") }
+        var names = [material.map, material.emissiveMap].compactMap { $0 }
+        if let shader = material.shader {
+          guard shader.uniforms.count <= 64, shader.fragmentShader.utf8.count <= 16384,
+                (shader.vertexShader?.utf8.count ?? 0) <= 16384 else { throw MotionError("Shader exceeds source or uniform limits") }
+          names += shader.uniforms.values.compactMap(\.string)
+        }
+        for name in names where !available.contains(name) {
+          throw MotionError("Missing or forward RenderTexture reference: \(name)")
+        }
       }
       try object.children.forEach(check)
     }
@@ -182,7 +228,7 @@ public struct Scene3D: Codable, Sendable, Equatable {
   /// Sources of every `model` object, for preloading.
   public var modelSources: [String] {
     func visit(_ object: Object) -> [String] { (object.src.map { [$0] } ?? []) + object.children.flatMap(visit) }
-    return objects.flatMap(visit)
+    return objects.flatMap(visit) + (textures ?? []).flatMap { $0.scene.modelSources }
   }
 }
 

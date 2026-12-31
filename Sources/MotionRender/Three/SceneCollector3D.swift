@@ -17,6 +17,7 @@ struct FrameUniforms {
   var spotCount: Int32 = 0
   var directionalCount: Int32 = 0
   var hemisphereCount: Int32 = 0
+  var offscreen: Int32 = 0
 }
 
 struct ObjectUniforms {
@@ -38,6 +39,8 @@ struct ObjectUniforms {
   var opaque: Int32 = 1
   var toneMapped: Int32 = 1
   var fog: Int32 = 1
+  var hasMap: Int32 = 0
+  var hasEmissiveMap: Int32 = 0
 }
 
 struct PointLightUniform {
@@ -71,6 +74,7 @@ struct HemisphereLightUniform {
 final class GPUMesh {
   let positions: any MTLBuffer
   let normals: any MTLBuffer
+  let uvs: any MTLBuffer
   let indices: (any MTLBuffer)?
   let count: Int
   let center: SIMD3<Double>
@@ -82,6 +86,15 @@ final class GPUMesh {
     else { throw MotionError("Cannot allocate 3D geometry buffers") }
     self.positions = positions
     self.normals = normals
+    // Imported models do not expose maps. Bind a valid buffer for their unused UV channel.
+    if mesh.uvs.isEmpty {
+      uvs = positions
+    } else {
+      guard mesh.uvs.count == mesh.vertexCount * 2,
+            let uv = device.makeBuffer(bytes: mesh.uvs, length: mesh.uvs.count * 4)
+      else { throw MotionError("Cannot allocate 3D UV buffer") }
+      uvs = uv
+    }
     if let indices = mesh.indices {
       guard let buffer = device.makeBuffer(bytes: indices, length: max(4, indices.count * 4)) else {
         throw MotionError("Cannot allocate 3D index buffer")
