@@ -74,6 +74,23 @@ test('scene serialization resolves R3F defaults like three.js', () => {
   assert.deepEqual(mesh.material.specular, new THREE.MeshPhongMaterial().specular.toArray());
 });
 
+test('mesh material reuse snapshots colors and re-evaluates mutable inputs', () => {
+  const resolve = props => fiber.__serialize(state(), node('ms-three', {}, [
+    node('mesh', {}, [node('boxGeometry'), node('meshStandardMaterial', props)]),
+  ]), null, true).objects[0].material;
+  const color = new shim.Color('blue');
+  const first = resolve({color, roughness: 0.3});
+  assert.equal(resolve({color: new shim.Color('blue'), roughness: 0.3}), first);
+  color.set('red');
+  assert.deepEqual(resolve({color, roughness: 0.3}).color, [1, 0, 0]);
+  assert.deepEqual(first.color, [0, 0, 1]);
+  const args = [{opacity: 0.2}];
+  assert.equal(resolve({args}).opacity, 0.2);
+  args[0].opacity = 0.7;
+  assert.equal(resolve({args}).opacity, 0.7);
+  assert.throws(() => resolve({color, roughness: NaN}), /finite/);
+});
+
 test('scene serialization rejects unsupported three.js features', () => {
   const fails = (children, pattern) => assert.throws(() => fiber.__serialize(state(), node('ms-three', {}, children)), pattern);
   fails([node('mesh', {}, [node('boxGeometry'), node('meshStandardMaterial', {map: {}})])], /property map is not supported/);

@@ -187,16 +187,21 @@ struct SceneFrame3D {
     frame.directionalCount = Int32(directionals.count)
     frame.hemisphereCount = Int32(hemispheres.count)
     let projectionView = projection * view
-    for index in items.indices {
-      items[index].depth = projectionView.clipZ(items[index].world.transformPoint(items[index].mesh.center))
+    // Opaque material IDs are unique traversal counters, so only transparent items
+    // ever need a projected depth. Partition once for each camera pass.
+    for var item in items {
+      if item.material.transparent {
+        item.depth = projectionView.clipZ(item.world.transformPoint(item.mesh.center))
+        transparent.append(item)
+      } else {
+        opaque.append(item)
+      }
     }
-    opaque = items.filter { !$0.material.transparent }.sorted { lhs, rhs in
+    opaque.sort { lhs, rhs in
       if lhs.renderOrder != rhs.renderOrder { return lhs.renderOrder < rhs.renderOrder }
-      if lhs.materialID != rhs.materialID { return lhs.materialID < rhs.materialID }
-      if lhs.depth != rhs.depth { return lhs.depth < rhs.depth }
-      return lhs.id < rhs.id
+      return lhs.materialID < rhs.materialID
     }
-    transparent = items.filter(\.material.transparent).sorted { lhs, rhs in
+    transparent.sort { lhs, rhs in
       if lhs.renderOrder != rhs.renderOrder { return lhs.renderOrder < rhs.renderOrder }
       if lhs.depth != rhs.depth { return lhs.depth > rhs.depth }
       return lhs.id < rhs.id

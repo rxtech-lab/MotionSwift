@@ -75,6 +75,77 @@ function step() {
   }
   return handles.size === 0;
 }
+// ThreeCanvas resolves props into fresh value snapshots. Compare those snapshots, never
+// user props (which can be mutated between frames). A changed subtree carries its children.
+function sameValue(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!sameValue(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const keys = Object.keys(a), other = Object.keys(b);
+  if (keys.length !== other.length) return false;
+  // Resolved material fields are emitted in a stable order. A different order is
+  // harmless: conservatively replace that object instead of walking it again.
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
+    if (key !== other[i] || (a[key] !== b[key] && !sameValue(a[key], b[key]))) return false;
+  }
+  return true;
+}
+
+function sceneEdits(before, after, path, edits) {
+  for (let i = 0; i < after.length; i++) {
+    const a = before[i], b = after[i];
+    path.push(i);
+    const opacityChanged = a.material && b.material && a.material.opacity !== b.material.opacity;
+    const material = opacityChanged ? {...a.material, opacity: b.material.opacity} : a.material;
+    if (a.kind !== b.kind || a.visible !== b.visible || a.renderOrder !== b.renderOrder ||
+        a.source !== b.source || a.src !== b.src || a.children.length !== b.children.length ||
+        !sameValue(material, b.material) || !sameValue(a.light, b.light)) {
+      edits.push({path: path.slice(), object: b});
+    } else {
+      // Keep unchanged geometry, material and transform arrays in the Swift snapshot.
+      const moved = !sameValue(a.position, b.position);
+      const rotated = !sameValue(a.quaternion, b.quaternion);
+      const scaled = !sameValue(a.scale, b.scale);
+      const reshaped = !sameValue(a.geometry, b.geometry);
+      if (moved || rotated || scaled || reshaped || opacityChanged) {
+        const edit = {path: path.slice()};
+        if (moved) edit.position = b.position;
+        if (rotated) edit.quaternion = b.quaternion;
+        if (scaled) edit.scale = b.scale;
+        if (reshaped) edit.geometry = b.geometry;
+        if (opacityChanged) edit.opacity = b.material.opacity;
+        edits.push(edit);
+      }
+      sceneEdits(a.children, b.children, path, edits);
+    }
+    path.pop();
+  }
+}
+
+// Pass zero is the main canvas. A new layout of passes or root objects needs a full snapshot.
+function sceneDelta(before, after) {
+  const passes = scene => [scene, ...(scene.textures || []).map(t => t.scene)];
+  const old = passes(before), next = passes(after);
+  if (next.length !== old.length || next.some((s, i) => s.objects.length !== old[i].objects.length ||
+      (i && before.textures[i - 1].name !== after.textures[i - 1].name))) return null;
+  const edits = next.map((s, i) => {
+    const changes = [];
+    sceneEdits(old[i].objects, s.objects, [], changes);
+    return changes;
+  });
+  const header = scene => ({...scene, objects: [], textures: scene.textures?.map(t =>
+    ({name: t.name, scene: {...t.scene, objects: []}}))});
+  const metadata = header(after);
+  if (edits.every(list => !list.length) && sameValue(header(before), metadata)) return undefined;
+  return JSON.stringify({metadata, edits});
+}
+
 globalThis.__ms_start = function() {
   const React = __ms_require(__ms_ids.react);
   const Reconciler = __ms_require(__ms_ids.reconciler);
@@ -82,18 +153,31 @@ globalThis.__ms_start = function() {
   const append = (parent,child) => { const i=parent.children.indexOf(child); if(i>=0)parent.children.splice(i,1); parent.children.push(child); };
   const remove = (parent,child) => { const i=parent.children.indexOf(child); if(i>=0)parent.children.splice(i,1); };
   const insert = (parent,child,before) => { remove(parent,child); parent.children.splice(parent.children.indexOf(before),0,child); };
+  // A direct geometry/material pair is data for one mesh. Let the host consume it
+  // without mounting two extra React fibers. Components, refs and nested elements
+  // still need React's lifecycle. Keep both host nodes for serialization and stamps.
+  const leaf = (child, suffix) => React.isValidElement(child) && typeof child.type === 'string' &&
+    child.type.endsWith(suffix) && child.ref == null && child.props.children == null;
+  const inlineMesh = (type, props) => type === 'mesh' && Array.isArray(props.children) &&
+    props.children.length === 2 && leaf(props.children[0], 'Geometry') && leaf(props.children[1], 'Material');
+  const meshChildren = props => props.children.map(({type, props}) => ({type, props, children: []}));
   const reconciler = Reconciler({
     now: () => 0, supportsMutation: true, isPrimaryRenderer: true,
     getRootHostContext: () => ({}), getChildHostContext: () => ({}),
     getPublicInstance: x=>x, prepareForCommit: () => null, resetAfterCommit() {},
-    shouldSetTextContent: () => false,
-    createInstance: (type,props) => ({type,props,children: []}),
+    shouldSetTextContent: inlineMesh,
+    resetTextContent: node => { node.children = []; },
+    createInstance: (type,props) => ({type,props,children: inlineMesh(type, props) ? meshChildren(props) : []}),
     createTextInstance: text => ({type: '#text',text,props: {},children: []}),
-    appendInitialChild: append, appendChild: append, appendChildToContainer: append,
+    appendInitialChild: (parent,child) => { parent.children.push(child); },
+    appendChild: append, appendChildToContainer: append,
     removeChild: remove, removeChildFromContainer: remove,
     insertBefore: insert, insertInContainerBefore: insert,
     finalizeInitialChildren: () => false, prepareUpdate: () => true,
-    commitUpdate: (node,payload,type,oldProps,props) => { node.props=props; },
+    commitUpdate: (node,payload,type,oldProps,props) => {
+      node.props = props;
+      if (inlineMesh(type, props)) node.children = meshChildren(props);
+    },
     commitTextUpdate: (node,oldText,text) => { node.text=text; },
     clearContainer: node => { node.children=[]; }, detachDeletedInstance() {},
     scheduleTimeout: setTimeout, cancelTimeout: clearTimeout, noTimeout: -1,
@@ -144,21 +228,30 @@ globalThis.__ms_start = function() {
   };
   globalThis.__ms_pending = () => [...handles.values()].map(h => h.label + '\n' + h.stack).join('\n');
   globalThis.__ms_invalidate = () => { retained.clear(); };
-  globalThis.__ms_commit = () => {
+  globalThis.__ms_commit = (incrementalScenes = false) => {
     const next = new Map(), ops = [];
     const visit = (node, path) => {
       // A <ThreeCanvas> commits its R3F subtree as one scene description instead of layout children.
-      const scene = typeof node.props.__msScene === 'function' ? node.props.__msScene(node) : null;
+      const scene = typeof node.props.__msScene === 'function' ? node.props.__msScene(node, incrementalScenes) : null;
       const svg = node.type === "svg" ? shim.__svgHost(node) : null;
       const children = scene !== null || svg !== null ? [] : node.children.map((child,index) => { const id=path+'.'+index; visit(child,id); return id; });
-      const data = {type:svg ? "ms-svg" : node.type,style:svg ? svg.style : node.props.style||{},text:node.text??null,src:svg ? svg.src : node.props.src??null,source:node.props['data-ms-src']??null,media:node.props['data-ms-media']??null,scene,editor:typeof node.props['data-ms-editor']==='string'?node.props['data-ms-editor']:null};
+      const data = {type:svg ? "ms-svg" : node.type,style:svg ? svg.style : node.props.style||{},text:node.text??null,src:svg ? svg.src : node.props.src??null,source:node.props['data-ms-src']??null,media:node.props['data-ms-media']??null,editor:typeof node.props['data-ms-editor']==='string'?node.props['data-ms-editor']:null};
       const old = retained.get(path);
       // Copy values: style objects may be mutated by user code on a subsequent render.
       const copy = JSON.parse(JSON.stringify(data));
-      if (!old || old.data.type !== copy.type) ops.push(['create',path,copy]);
+      // Older bundles and browser callers use JSON strings. Keep large scenes out of
+      // the generic stringify/parse copy and stringify only what crosses the bridge.
+      const fullScene = () => typeof scene === 'string' || scene === null ? scene : JSON.stringify(scene);
+      if (!old || old.data.type !== copy.type) ops.push(['create',path,{...copy, scene: fullScene()}]);
       else {
         const patch={};
-        for (const key of ['text','src','source','media','scene','editor']) if(JSON.stringify(old.data[key])!==JSON.stringify(copy[key])) patch[key]=copy[key];
+        if (old.scene !== scene) {
+          const delta = old.scene && scene && typeof old.scene === 'object' && typeof scene === 'object'
+            ? sceneDelta(old.scene, scene) : null;
+          if (delta === null) patch.scene = fullScene();
+          else if (delta !== undefined) patch.sceneDelta = delta;
+        }
+        for (const key of ['text','src','source','media','editor']) if(JSON.stringify(old.data[key])!==JSON.stringify(copy[key])) patch[key]=copy[key];
         const style={};
         for(const key of [...new Set([...Object.keys(old.data.style),...Object.keys(copy.style)])].sort()) {
           if(JSON.stringify(old.data.style[key])!==JSON.stringify(copy.style[key])) style[key]=copy.style[key]??null;
@@ -167,7 +260,7 @@ globalThis.__ms_start = function() {
         if(Object.keys(patch).length) ops.push(['patch',path,patch]);
       }
       if(!old || old.data.type!==copy.type || JSON.stringify(old.children)!==JSON.stringify(children)) ops.push(['children',path,children]);
-      next.set(path,{data:copy,children});
+      next.set(path,{data:copy,children,scene});
     };
     visit(container,'0');
     for(const path of retained.keys()) if(!next.has(path)) ops.push(['delete',path]);

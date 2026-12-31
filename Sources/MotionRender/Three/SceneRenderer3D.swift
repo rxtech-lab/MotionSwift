@@ -31,7 +31,7 @@ public final class SceneRenderer3D {
   private let lut: any MTLTexture
   private let lutSampler: any MTLSamplerState
   private let sampleCount: Int
-  private var meshes: [Scene3D.Geometry: GPUMesh] = [:]
+  private var meshes = GeometryCache()
   private var models: [String: [ModelPart3D]] = [:]
   private var targets: RenderTargets?
   private var readback: (any MTLBuffer)?
@@ -194,7 +194,13 @@ public final class SceneRenderer3D {
       let ior = Float(material.ior), reflectance = (ior - 1) / (ior + 1)
       uniforms.specularColor = SIMD3(repeating: min(reflectance * reflectance, 1))
     }
-    uniforms.material = ["basic": 0, "lambert": 1, "phong": 2, "standard": 3, "physical": 3, "normal": 5][material.type] ?? 0
+    switch material.type {
+    case "lambert": uniforms.material = 1
+    case "phong": uniforms.material = 2
+    case "standard", "physical": uniforms.material = 3
+    case "normal": uniforms.material = 5
+    default: uniforms.material = 0
+    }
     uniforms.flatShading = material.flatShading ? 1 : 0
     uniforms.doubleSided = side == 2 ? 1 : 0
     uniforms.flipSided = side == 1 ? 1 : 0
@@ -287,11 +293,9 @@ extension SceneRenderer3D {
   }
 
   private func mesh(_ geometry: Scene3D.Geometry) throws -> GPUMesh {
-    if let mesh = meshes[geometry] { return mesh }
-    // Geometries animated through their arguments would grow the cache without bound.
-    if meshes.count > 512 { meshes.removeAll() }
+    if let mesh = meshes.lookup(geometry) { return mesh }
     let mesh = try GPUMesh(GeometryFactory.make(geometry), device: device)
-    meshes[geometry] = mesh
+    meshes.insert(mesh, for: geometry)
     return mesh
   }
 

@@ -41,37 +41,64 @@ const finite = (value, name) => {
 const toArray = value => value && typeof value.toArray === 'function' ? value.toArray() : value;
 function vector(value, name, scalar) {
   value = toArray(value);
-  if (typeof value === 'number' && scalar) return [value, value, value].map(v => finite(v, name));
+  if (typeof value === 'number' && scalar) return [finite(value, name), value, value];
   if (!Array.isArray(value) || value.length < 3) throw Error(name + ' must be [x, y, z]');
-  return value.slice(0, 3).map(v => finite(v, name));
+  return [finite(value[0], name), finite(value[1], name), finite(value[2], name)];
 }
+const colors = new Map();
 function color(value, name) {
-  if (Array.isArray(value)) return value.slice(0, 3).map(v => finite(v, name));
-  return new THREE.Color().set(value).toArray().map(v => finite(v, name));
+  if (Array.isArray(value)) return vector(value, name);
+  // Resolved colors are read-only. Never retain a mutable THREE.Color supplied by a project.
+  const constant = typeof value === 'number' || typeof value === 'string';
+  if (constant && colors.has(value)) return colors.get(value);
+  const result = vector(new THREE.Color().set(value), name);
+  if (constant && colors.size < 1024) colors.set(value, result);
+  return result;
 }
 
 const TRANSFORM = new Set(['position', 'rotation', 'scale', 'quaternion']);
 const IGNORED = new Set(['children', 'key', 'ref', 'name', 'userData', 'castShadow', 'receiveShadow', 'frustumCulled',
   'dispose', 'attach', 'data-ms-src', 'data-ms-timeline', 'raycast']);
+function setRotation(rotation, raw) {
+  const value = toArray(raw);
+  if (!Array.isArray(value) || value.length < 3) throw Error('rotation must be [x, y, z] or an Euler');
+  return rotation.set(finite(value[0], 'rotation'), finite(value[1], 'rotation'), finite(value[2], 'rotation'), value[3] || 'XYZ');
+}
+function quaternionValues(raw) {
+  const value = toArray(raw);
+  if (!Array.isArray(value) || value.length !== 4) throw Error('quaternion must be [x, y, z, w]');
+  return value.map(v => finite(v, 'quaternion'));
+}
 function transform(props, kind) {
+  // Only pierced props (rotation-x etc.) need live, linked Euler and quaternion objects.
+  // Keep their original property-order semantics, including mixed Euler/quaternion writes.
+  const raised = kind === 'directional' || kind === 'spot' || kind === 'hemisphere';
+  if ((props.rotation === undefined || props.quaternion === undefined) &&
+      !Object.keys(props).some(key => /^(position|rotation|scale|quaternion)-/.test(key))) {
+    const position = props.position === undefined ? [0, raised ? 1 : 0, 0] : vector(props.position, 'position', true);
+    const scale = props.scale === undefined ? [1, 1, 1] : vector(props.scale, 'scale', true);
+    let quaternion = [0, 0, 0, 1];
+    if (props.quaternion !== undefined) {
+      quaternion = quaternionValues(props.quaternion);
+    } else if (props.rotation !== undefined) {
+      const euler = setRotation(new THREE.Euler(), props.rotation);
+      quaternion = new THREE.Quaternion().setFromEuler(euler).toArray();
+    }
+    return {position, quaternion, scale};
+  }
   const position = new THREE.Vector3(), scale = new THREE.Vector3(1, 1, 1), rotation = new THREE.Euler(),
     quaternion = new THREE.Quaternion();
   rotation._onChange(() => quaternion.setFromEuler(rotation, false));
   quaternion._onChange(() => rotation.setFromQuaternion(quaternion, undefined, false));
-  if (kind === 'directional' || kind === 'spot' || kind === 'hemisphere') position.set(0, 1, 0);
+  if (raised) position.set(0, 1, 0);
   const targets = {position, scale, rotation, quaternion};
   for (const [key, raw] of Object.entries(props)) {
     const pierced = /^(position|rotation|scale|quaternion)-(x|y|z|w)$/.exec(key);
     if (pierced) { targets[pierced[1]][pierced[2]] = finite(raw, key); continue; }
     if (!TRANSFORM.has(key) || raw === undefined) continue;
-    const value = toArray(raw);
-    if (key === 'rotation') {
-      if (!Array.isArray(value) || value.length < 3) throw Error('rotation must be [x, y, z] or an Euler');
-      rotation.set(finite(value[0], key), finite(value[1], key), finite(value[2], key), value[3] || 'XYZ');
-    } else if (key === 'quaternion') {
-      if (!Array.isArray(value) || value.length !== 4) throw Error('quaternion must be [x, y, z, w]');
-      quaternion.set(...value.map(v => finite(v, key)));
-    } else targets[key].set(...vector(value, key, true));
+    if (key === 'rotation') setRotation(rotation, raw);
+    else if (key === 'quaternion') quaternion.set(...quaternionValues(raw));
+    else targets[key].set(...vector(raw, key, true));
   }
   return {position: position.toArray(), quaternion: quaternion.toArray(), scale: scale.toArray()};
 }
@@ -119,11 +146,36 @@ function shader(props) {
   return {vertexShader, fragmentShader, uniforms: Object.fromEntries(values)};
 }
 
+// Repeated meshes share a resolved material. Key by primitive values and linear RGB,
+// never by a project's mutable Color, uniform object or constructor arguments.
+const materialCache = new Map();
 function material(node) {
+  if (node.type === 'shaderMaterial' || node.props.emissiveShader || node.props.args) return resolveMaterial(node);
+  const keys = [node.type];
+  for (const key of Object.keys(node.props)) {
+    if (IGNORED.has(key)) continue;
+    const value = node.props[key];
+    if (typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value)) keys.push(key, value);
+    else if (value instanceof THREE.Color && (key === 'color' || key === 'emissive' || key === 'specular')) {
+      keys.push(key, [finite(value.r, key), finite(value.g, key), finite(value.b, key)]);
+    } else return resolveMaterial(node);
+  }
+  const id = JSON.stringify(keys);
+  const cached = materialCache.get(id);
+  if (cached) return cached;
+  const result = resolveMaterial(node);
+  if (id.length <= 1024) {
+    if (materialCache.size >= 1024) materialCache.delete(materialCache.keys().next().value);
+    materialCache.set(id, result);
+  }
+  return result;
+}
+function resolveMaterial(node) {
   const type = MATERIALS[node.type];
   const lit = ['lambert', 'phong', 'standard', 'physical'].includes(type);
-  const props = {...(node.props.args?.[0] || {}), ...node.props};
-  for (const [key, value] of Object.entries(props)) {
+  const props = node.props.args?.[0] ? {...node.props.args[0], ...node.props} : node.props;
+  for (const key of Object.keys(props)) {
+    const value = props[key];
     if (IGNORED.has(key)) continue;
     if (key === 'wireframe' || key === 'vertexColors') { if (value) throw Error(`${node.type}.${key} is not supported`); continue; }
     if (type === 'shader') {
@@ -177,10 +229,11 @@ function light(node, kind) {
   };
 }
 
-function objectProps(node, allowed) {
-  for (const [key, value] of Object.entries(node.props)) {
+const OBJECT_PROPS = new Set(['visible', 'renderOrder']);
+function objectProps(node, allowed = OBJECT_PROPS) {
+  for (const key of Object.keys(node.props)) {
     if (IGNORED.has(key) || TRANSFORM.has(key) || allowed.has(key) || /^(position|rotation|scale|quaternion)-[xyzw]$/.test(key)) continue;
-    if (key.startsWith('on') && typeof value === 'function') continue;
+    if (key.startsWith('on') && typeof node.props[key] === 'function') continue;
     throw Error(`<${node.type}> property ${key} is not supported in ThreeCanvas`);
   }
 }
@@ -188,16 +241,6 @@ function objectProps(node, allowed) {
 function serializeObject(node, scene) {
   if (node.type === '#text') throw Error('Text is not allowed inside <ThreeCanvas>');
   const props = node.props;
-  const base = {visible: props.visible === undefined ? true : !!props.visible,
-    renderOrder: props.renderOrder === undefined ? 0 : finite(props.renderOrder, 'renderOrder'),
-    // Editor stamps let previews patch an object's transform without re-running JavaScript.
-    ...(typeof props['data-ms-src'] === 'string' ? {source: props['data-ms-src']} : {})};
-  const children = [];
-  const visitChildren = (exclude = () => false) => node.children.forEach(child => {
-    if (exclude(child)) return;
-    const value = serializeObject(child, scene);
-    if (value) children.push(value);
-  });
   if (node.type === 'color' && props.attach === 'background') { scene.background = color(props.args?.[0] ?? props.color, 'background'); return null; }
   if ((node.type === 'fog' || node.type === 'fogExp2') && props.attach === 'fog') {
     const [value, a, b] = props.args || [];
@@ -207,39 +250,46 @@ function serializeObject(node, scene) {
     return null;
   }
   if (GEOMETRIES[node.type] || MATERIALS[node.type]) throw Error(`<${node.type}> must be a direct child of <mesh>`);
+  let kind;
   if (node.type === 'group' || node.type === 'object3D') {
-    objectProps(node, new Set(['visible', 'renderOrder']));
-    visitChildren();
-    return {kind: 'group', ...transform(props, 'group'), ...base, children};
-  }
-  if (node.type === 'mesh') {
-    objectProps(node, new Set(['visible', 'renderOrder']));
-    let geometryValue = null, materialValue = null;
-    visitChildren(child => {
-      if (GEOMETRIES[child.type]) { geometryValue = geometry(child); return true; }
-      if (MATERIALS[child.type]) { materialValue = material(child); return true; }
-      return false;
-    });
-    if (!geometryValue) throw Error('<mesh> requires a geometry child such as <boxGeometry>');
-    return {kind: 'mesh', ...transform(props, 'mesh'), ...base, geometry: geometryValue,
-      material: materialValue || material({type: 'meshBasicMaterial', props: {}}), children};
-  }
-  if (node.type === 'primitive') {
-    const object = props.object;
-    if (!object || typeof object.__msModel !== 'string') throw Error('<primitive> supports objects returned by useLoader(USDLoader, url)');
+    objectProps(node);
+    kind = 'group';
+  } else if (node.type === 'mesh') {
+    objectProps(node);
+    kind = 'mesh';
+  } else if (node.type === 'primitive') {
+    if (typeof props.object?.__msModel !== 'string') throw Error('<primitive> supports objects returned by useLoader(USDLoader, url)');
     objectProps(node, new Set(['object', 'visible', 'renderOrder']));
-    visitChildren();
-    return {kind: 'model', src: object.__msModel, ...transform(props, 'model'), ...base, children};
+    kind = 'model';
+  } else if (LIGHTS[node.type]) {
+    kind = LIGHTS[node.type];
+  } else {
+    if (node.type === 'perspectiveCamera' || node.type === 'orthographicCamera') {
+      throw Error(`<${node.type}> is not supported; aim the default camera with useThree(state => state.camera)`);
+    }
+    throw Error(`<${node.type}> is not supported inside <ThreeCanvas>`);
   }
-  if (LIGHTS[node.type]) {
-    const kind = LIGHTS[node.type];
-    visitChildren();
-    return {kind, ...transform(props, kind), ...base, light: light(node, kind), children};
+
+  const result = transform(props, kind);
+  result.kind = kind;
+  result.visible = props.visible === undefined || !!props.visible;
+  result.renderOrder = props.renderOrder === undefined ? 0 : finite(props.renderOrder, 'renderOrder');
+  if (typeof props['data-ms-src'] === 'string') result.source = props['data-ms-src'];
+  result.children = [];
+  for (const child of node.children) {
+    if (kind === 'mesh' && GEOMETRIES[child.type]) result.geometry = geometry(child);
+    else if (kind === 'mesh' && MATERIALS[child.type]) result.material = material(child);
+    else {
+      const value = serializeObject(child, scene);
+      if (value) result.children.push(value);
+    }
   }
-  if (node.type === 'perspectiveCamera' || node.type === 'orthographicCamera') {
-    throw Error(`<${node.type}> is not supported; aim the default camera with useThree(state => state.camera)`);
-  }
-  throw Error(`<${node.type}> is not supported inside <ThreeCanvas>`);
+  if (kind === 'mesh') {
+    if (!result.geometry) throw Error('<mesh> requires a geometry child such as <boxGeometry>');
+    result.material ??= material({type: 'meshBasicMaterial', props: {}});
+  } else if (kind === 'model') result.src = props.object.__msModel;
+  else if (LIGHTS[node.type]) result.light = light(node, kind);
+  return result;
 }
 
 // Editor camera keyframes are authored on <ThreeCanvas camera>; they take over from code that aims
@@ -252,7 +302,7 @@ function applyEditorCamera(camera, options) {
   for (const key of ['fov', 'zoom', 'near', 'far']) if (options[key] !== undefined) camera[key] = finite(options[key], 'camera.' + key);
 }
 
-function serialize(state, node, editorCamera = null) {
+function serialize(state, node, editorCamera = null, raw = false) {
   applyEditorCamera(state.camera, editorCamera);
   const scene = {background: null, fog: null};
   const objects = [], textures = [];
@@ -260,7 +310,8 @@ function serialize(state, node, editorCamera = null) {
     if (child.type === 'ms-three' && child.props.__msTexture != null) {
       const name = textureName(child.props.__msTexture);
       if (textures.some(t => t.name === name)) throw Error('Duplicate RenderTexture: ' + name);
-      const pass = JSON.parse(child.props.__msScene(child));
+      const result = child.props.__msScene(child, true);
+      const pass = typeof result === 'string' ? JSON.parse(result) : result;
       if (pass.textures) throw Error('Declare RenderTexture passes as siblings inside ThreeCanvas');
       textures.push({name, scene: pass});
       continue;
@@ -285,7 +336,7 @@ function serialize(state, node, editorCamera = null) {
         cameraRotationX: euler.x, cameraRotationY: euler.y, cameraRotationZ: euler.z,
         cameraFov: camera.fov, cameraZoom: camera.zoom}});
   }
-  return JSON.stringify({
+  const result = {
     width: state.size.width, height: state.size.height, dpr: state.dpr, flat: state.flat,
     background: scene.background, fog: scene.fog,
     camera: {fov: finite(camera.fov, 'camera.fov'), near: finite(camera.near, 'camera.near'), far: finite(camera.far, 'camera.far'),
@@ -294,7 +345,8 @@ function serialize(state, node, editorCamera = null) {
     objects,
     ...(textures.length ? {textures} : {}),
     ...(editor.length ? {editor} : {}),
-  });
+  };
+  return raw ? result : JSON.stringify(result);
 }
 
 // MARK: <ThreeCanvas>
@@ -354,7 +406,7 @@ function ThreeCanvas({width, height, style, children, camera, __msEditorCamera =
     'data-ms-src': rest['data-ms-src'],
     style: {width, height, ...style},
     __msTexture,
-    __msScene: node => serialize(state, node, __msEditorCamera ? camera : null),
+    __msScene: (node, raw) => serialize(state, node, __msEditorCamera ? camera : null, raw),
   }, React.createElement(ThreeContext.Provider, {value: state}, children));
 }
 

@@ -164,7 +164,7 @@ public final class Runtime {
         }
       }
       timings.settle = lap()
-      let operations = try call("__ms_commit")
+      let operations = try call("__ms_commit", [true])
       timings.commit = lap()
       mutationCount = Int(operations.forProperty("length").toInt32())
       for index in 0..<mutationCount { try apply(operations.atIndex(index)!) }
@@ -203,6 +203,11 @@ public final class Runtime {
       }
       if let scene = payload.forProperty("scene"), !scene.isUndefined {
         node.scene = scene.isNull ? nil : try Scene3D.decode(scene.toString())
+      } else if let delta = payload.forProperty("sceneDelta"), !delta.isUndefined {
+        guard let previous = node.scene, let json = delta.toString() else {
+          throw MotionError("Missing ThreeCanvas snapshot for \(path)")
+        }
+        node.scene = try previous.applyingSceneDelta(json)
       }
       for key in ["text", "src", "source", "editor"] {
         let value = payload.forProperty(key)!

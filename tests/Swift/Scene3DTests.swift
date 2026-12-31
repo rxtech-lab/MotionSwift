@@ -1,7 +1,9 @@
 import CryptoKit
 import Foundation
+import Metal
 import MotionCompiler
 import MotionCore
+import MotionPortable
 @testable import MotionRender
 import MotionRuntime
 import MotionSwiftUI
@@ -11,6 +13,106 @@ import Testing
 private let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
   .deletingLastPathComponent()
 private let threeProject = repository.appendingPathComponent("tests/three")
+
+@Test func geometryCacheEvictsColdMeshesWithinByteBudget() throws {
+  let device = try #require(MTLCreateSystemDefaultDevice())
+  let keys = (1...3).map { Scene3D.Geometry(type: "box", args: [Double($0)]) }
+  let meshes = try keys.map { try GPUMesh(GeometryFactory.make($0), device: device) }
+  let first = meshes[0]
+  let cost = first.positions.allocatedSize + first.normals.allocatedSize
+    + first.uvs.allocatedSize + (first.indices?.allocatedSize ?? 0)
+  var cache = GeometryCache(budget: 2 * cost)
+  cache.insert(first, for: keys[0])
+  cache.insert(meshes[1], for: keys[1])
+  #expect(cache.lookup(keys[0]) === first)
+  cache.insert(meshes[2], for: keys[2])
+  #expect(cache.lookup(keys[0]) === first)
+  #expect(cache.lookup(keys[1]) == nil)
+  #expect(cache.lookup(keys[2]) === meshes[2])
+  var small = GeometryCache(budget: cost - 1)
+  small.insert(first, for: keys[0])
+  #expect(small.lookup(keys[0]) == nil)
+}
+
+@Test func threeCanvasIncrementalScenesMatchFullSnapshots() throws {
+  let source = """
+    import {Composition, registerRoot, useCurrentFrame} from 'remotion';
+    import {ThreeCanvas, RenderTexture} from '@remotion/three';
+    import {Color} from 'three';
+    const tint = new Color('red');
+    const Scene = () => {
+      const f = useCurrentFrame();
+      tint.set(f === 2 ? 'green' : 'red');
+      return <ThreeCanvas width={64} height={48} camera={{fov: 40 + f}}>
+        <RenderTexture name={f === 4 ? 'alt' : 'feed'} width={16} height={16}>
+          <group position={[0,f,0]}>
+            <mesh scale={1 + f}>
+              <boxGeometry args={[f + 1, 1, 1]}/>
+              <meshStandardMaterial color={tint} transparent opacity={1 - f / 10}/>
+            </mesh>
+            {f === 3 && <pointLight intensity={f}/>}
+          </group>
+        </RenderTexture>
+        <group rotation={[0,0,f]}>
+          <mesh position={[f,0,0]}><planeGeometry/><meshBasicMaterial map={f === 4 ? 'alt' : 'feed'}/></mesh>
+        </group>
+        {f === 5 && <ambientLight/>}
+      </ThreeCanvas>;
+    };
+    registerRoot(() => <Composition id="Test" component={Scene} width={64} height={48} fps={30} durationInFrames={6}/>);
+    """
+  for stamp in [false, true] {
+    let graph = try PortableCompiler().compile(files: ["index.tsx": source], entry: "index.tsx", stamp: stamp)
+    let bundle = try GraphLinker.link(graph)
+    let runtime = try Runtime(bundle: bundle, retainsModules: true)
+    let reference = try Runtime(bundle: bundle)
+    let composition = try #require(try runtime.compositions().first)
+    let first = try runtime.frame(composition: composition, number: 0)
+    for frame in [1, 2, 2, 1, 3, 0, 4, 5, 0] {
+      try reference.invalidate()
+      let full = try reference.frame(composition: composition, number: frame)
+      let incremental = try runtime.frame(composition: composition, number: frame)
+      #expect(incremental == full)
+      if frame == 0 { #expect(first == full) }
+    }
+  }
+}
+
+@Test func threeCanvasMeshLeavesKeepRefsAndComponentUpdates() throws {
+  let source = """
+    import {useLayoutEffect, useRef, useState} from 'react';
+    import {Composition, registerRoot, useCurrentFrame} from 'remotion';
+    import {ThreeCanvas} from '@remotion/three';
+    const Paint = () => <meshBasicMaterial color="red" opacity={0.25}/>;
+    const Scene = () => {
+      const f = useCurrentFrame();
+      const ref = useRef(null);
+      const [ready, setReady] = useState(false);
+      useLayoutEffect(() => {
+        if (!ref.current) throw Error('Mesh child ref missing');
+        setReady(true);
+      }, []);
+      return <ThreeCanvas width={32} height={32}>
+        <mesh><boxGeometry ref={ref}/><meshBasicMaterial/></mesh>
+        <mesh>
+          <planeGeometry/>
+          {ready === (f === 0) ? <Paint/> : <meshBasicMaterial opacity={0.75}/>}
+        </mesh>
+      </ThreeCanvas>;
+    };
+    registerRoot(() => <Composition id="Leaves" component={Scene} width={32} height={32} fps={30} durationInFrames={2}/>);
+    """
+  let graph = try PortableCompiler().compile(files: ["index.tsx": source], entry: "index.tsx", stamp: true)
+  let runtime = try Runtime(bundle: GraphLinker.link(graph))
+  let composition = try #require(try runtime.compositions().first)
+  for frame in [0, 1, 0] {
+    let tree = try runtime.frame(composition: composition, number: frame)
+    let scene = try #require(tree.children.first?.scene)
+    #expect(scene.objects.last?.geometry?.type == "plane")
+    #expect(scene.objects.last?.material?.opacity == (frame == 0 ? 0.25 : 0.75))
+    #expect(scene.editor?.filter { $0.type == "meshBasicMaterial" }.count == 2)
+  }
+}
 
 private struct GeometryCase: Decodable {
   let type: String
