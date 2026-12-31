@@ -84,7 +84,7 @@ const GEOMETRIES = {
 };
 const MATERIALS = {
   meshBasicMaterial: 'basic', meshLambertMaterial: 'lambert', meshPhongMaterial: 'phong',
-  meshStandardMaterial: 'standard', meshPhysicalMaterial: 'physical', meshNormalMaterial: 'normal',
+  meshStandardMaterial: 'standard', meshPhysicalMaterial: 'physical', meshNormalMaterial: 'normal', shaderMaterial: 'shader',
 };
 const LIGHTS = {ambientLight: 'ambient', hemisphereLight: 'hemisphere', directionalLight: 'directional',
   pointLight: 'point', spotLight: 'spot'};
@@ -98,12 +98,44 @@ function geometry(node) {
 
 const MATERIAL_PROPS = new Set(['color', 'emissive', 'emissiveIntensity', 'roughness', 'metalness', 'opacity', 'transparent',
   'side', 'flatShading', 'specular', 'shininess', 'toneMapped', 'depthTest', 'depthWrite', 'fog', 'ior', 'visible', 'args']);
+function textureName(value) {
+  if (typeof value !== 'string' || !/^[A-Za-z_][A-Za-z0-9_.-]{0,95}$/.test(value)) {
+    throw Error('Texture must name a <RenderTexture> in this canvas');
+  }
+  return value;
+}
+
+function shader(props) {
+  const {vertexShader, fragmentShader, uniforms = {}} = props;
+  if (typeof fragmentShader !== 'string' || (vertexShader != null && typeof vertexShader !== 'string')) {
+    throw Error('shaderMaterial requires GLSL source strings');
+  }
+  const values = Object.entries(uniforms).map(([name, uniform]) => {
+    const value = toArray(uniform?.value);
+    if (typeof value === 'string') return [name, textureName(value)];
+    if (Array.isArray(value) && value.length >= 2 && value.length <= 4) return [name, value.map(n => finite(n, name))];
+    return [name, finite(value, name)];
+  });
+  return {vertexShader, fragmentShader, uniforms: Object.fromEntries(values)};
+}
+
 function material(node) {
   const type = MATERIALS[node.type];
+  const lit = ['lambert', 'phong', 'standard', 'physical'].includes(type);
   const props = {...(node.props.args?.[0] || {}), ...node.props};
   for (const [key, value] of Object.entries(props)) {
     if (IGNORED.has(key)) continue;
     if (key === 'wireframe' || key === 'vertexColors') { if (value) throw Error(`${node.type}.${key} is not supported`); continue; }
+    if (type === 'shader') {
+      if (['vertexShader', 'fragmentShader', 'uniforms', 'side', 'visible', 'transparent', 'depthTest', 'depthWrite', 'toneMapped', 'args'].includes(key)) continue;
+      throw Error('shaderMaterial property ' + key + ' is not supported');
+    }
+    if (lit && key === 'emissiveShader') {
+      if (value?.vertexShader != null) throw Error('emissiveShader only supports a fragment shader');
+      continue;
+    }
+    if (((key === 'map' && (lit || type === 'basic')) || (key === 'emissiveMap' && lit)) &&
+        (value == null || typeof value === 'string')) continue;
     if (!MATERIAL_PROPS.has(key)) throw Error(`${node.type} property ${key} is not supported`);
   }
   const bool = (key, fallback) => props[key] === undefined ? fallback : !!props[key];
@@ -111,6 +143,9 @@ function material(node) {
   const side = num('side', 0);
   if (![0, 1, 2].includes(side)) throw Error('material side must be FrontSide, BackSide or DoubleSide');
   return {
+    ...(type === 'shader' ? {shader: shader(props)} : props.emissiveShader ? {shader: shader(props.emissiveShader)} : {}),
+    ...(props.map != null ? {map: textureName(props.map)} : {}),
+    ...(props.emissiveMap != null ? {emissiveMap: textureName(props.emissiveMap)} : {}),
     type, color: color(props.color ?? 0xffffff, 'color'), emissive: color(props.emissive ?? 0x000000, 'emissive'),
     emissiveIntensity: num('emissiveIntensity', 1), roughness: num('roughness', 1), metalness: num('metalness', 0),
     opacity: num('opacity', 1), transparent: bool('transparent', false), side, flatShading: bool('flatShading', false),
@@ -220,8 +255,16 @@ function applyEditorCamera(camera, options) {
 function serialize(state, node, editorCamera = null) {
   applyEditorCamera(state.camera, editorCamera);
   const scene = {background: null, fog: null};
-  const objects = [];
+  const objects = [], textures = [];
   for (const child of node.children) {
+    if (child.type === 'ms-three' && child.props.__msTexture != null) {
+      const name = textureName(child.props.__msTexture);
+      if (textures.some(t => t.name === name)) throw Error('Duplicate RenderTexture: ' + name);
+      const pass = JSON.parse(child.props.__msScene(child));
+      if (pass.textures) throw Error('Declare RenderTexture passes as siblings inside ThreeCanvas');
+      textures.push({name, scene: pass});
+      continue;
+    }
     const value = serializeObject(child, scene);
     if (value) objects.push(value);
   }
@@ -249,6 +292,7 @@ function serialize(state, node, editorCamera = null) {
       zoom: finite(camera.zoom, 'camera.zoom'), aspect: camera.manual ? finite(camera.aspect, 'camera.aspect') : null,
       position, quaternion},
     objects,
+    ...(textures.length ? {textures} : {}),
     ...(editor.length ? {editor} : {}),
   });
 }
@@ -272,7 +316,7 @@ function createCamera(options = {}, width, height) {
   return camera;
 }
 
-function ThreeCanvas({width, height, style, children, camera, __msEditorCamera = false,
+function ThreeCanvas({width, height, style, children, camera, __msEditorCamera = false, __msTexture,
   flat = false, linear = false, legacy = false, dpr = [1, 2],
   shadows, orthographic, gl, scene, onCreated, frameloop, resize, events, raycaster, eventSource, eventPrefix,
   onPointerMissed, performance: _performance, ...rest}) {
@@ -309,15 +353,25 @@ function ThreeCanvas({width, height, style, children, camera, __msEditorCamera =
   return React.createElement('ms-three', {
     'data-ms-src': rest['data-ms-src'],
     style: {width, height, ...style},
+    __msTexture,
     __msScene: node => serialize(state, node, __msEditorCamera ? camera : null),
   }, React.createElement(ThreeContext.Provider, {value: state}, children));
+}
+
+// Each pass owns a camera and a fiber context. Only the outer canvas becomes a layout node.
+function RenderTexture({name, width, height, camera, children}) {
+  if (!React.useContext(ThreeContext)) throw Error('RenderTexture requires a parent ThreeCanvas');
+  if (![width, height].every(n => Number.isInteger(n) && n > 0 && n <= 4096)) {
+    throw Error('RenderTexture dimensions must be integers in 1...4096');
+  }
+  return React.createElement(ThreeCanvas, {width, height, camera, dpr: 1, flat: true, __msTexture: textureName(name)}, children);
 }
 
 // Stable across vendor minification; function names are not runtime identities.
 ThreeCanvas.__msThreeCanvas = true;
 
 module.exports = {
-  ThreeCanvas, useThree, useFrame, useLoader, Canvas: unsupported('Canvas'), extend: unsupported('extend'),
+  ThreeCanvas, RenderTexture, useThree, useFrame, useLoader, Canvas: unsupported('Canvas'), extend: unsupported('extend'),
   createRoot: unsupported('createRoot'), useVideoTexture: unsupported('useVideoTexture'),
   useOffthreadVideoTexture: unsupported('useOffthreadVideoTexture'),
   // Exposed for tests: serialize a committed host subtree with a given canvas state.

@@ -33,6 +33,7 @@ private func bytes<T>(_ values: [T]) -> Data { values.withUnsafeBytes { Data($0)
     hash.update(data: bytes(mesh.normals))
     if let indices = mesh.indices { hash.update(data: bytes(indices)) }
     let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
+    #expect(mesh.uvs.count == 2 * item.vertices)
     #expect(mesh.vertexCount == item.vertices, "\(item.type) \(item.args)")
     #expect(mesh.indices?.count == item.indices, "\(item.type) \(item.args)")
     #expect(digest == item.sha256, "\(item.type) \(item.args) buffers differ from three.js")
@@ -247,7 +248,7 @@ private func compare3DPixels(_ first: Data, _ second: Data) -> (acceptable: Bool
 @Test @MainActor
 func unsupportedThreeElementsFailWithActionableErrors() async throws {
   for (body, message) in [
-    ("<mesh><boxGeometry /><meshStandardMaterial map={null} /></mesh>", "property map is not supported"),
+    ("<mesh><boxGeometry /><meshStandardMaterial map={{}} /></mesh>", "property map is not supported"),
     ("<mesh><boxGeometry /><meshPhongMaterial wireframe /></mesh>", "wireframe is not supported"),
     ("<mesh><meshBasicMaterial /></mesh>", "requires a geometry"),
   ] {

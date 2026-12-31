@@ -30,7 +30,7 @@ Each row below has a status that the implementation must keep up to date:
 | `@remotion/paths`, `@remotion/shapes` | ✅ subset | 3 | Pinned DOM-free helpers listed in the executable effects contract below. |
 | `@remotion/noise` | ⛔ | – | Not in the vendor graph. |
 | `@remotion/transitions` | 🟡 partial | 3 | `TransitionSeries`, `linearTiming`, fade/slide/wipe execute; raster acceptance is tracked below. |
-| `@remotion/three` (`ThreeCanvas`) + React Three Fiber elements, `three` math subset, USD/USDZ models | 🟡 | 4 | Native Metal port of three.js r187 shading; keyframed cameras via `useThree`, meshes, 13 geometries, 6 material types, ambient/hemisphere/directional/point/spot lights, fog, transparency, USDZ via `useLoader(USDLoader)`. No textures, shadows or `useFrame`. See [3D support](three-d.md). |
+| `@remotion/three` (`ThreeCanvas`) + React Three Fiber elements, `three` math subset, USD/USDZ models | 🟡 | 4 | Native Metal port of three.js r187 shading; keyframed cameras via `useThree`, meshes, 13 geometries, 6 built-in materials, live render textures and GLSL subset shaders, ambient/hemisphere/directional/point/spot lights, fog, transparency, USDZ via `useLoader(USDLoader)`. No image or video textures, shadows or `useFrame`. See [3D support](three-d.md). |
 | `@remotion/lottie`, `@remotion/gif` | ⛔ → 🟡 later | – | `lottie` can come later via Skottie, which is part of Skia. |
 | `<IFrame>`, arbitrary HTML via `dangerouslySetInnerHTML` | ⛔ / 🌐 | – | |
 | `getRemotionEnvironment`, `useRemotionEnvironment` | ✅ | 2 | Reports `isRendering` / `isStudio` equivalents. |

@@ -2,7 +2,7 @@
 // canvas: MeshBasic/Lambert/Phong/Standard/Physical/Normal materials, punctual + ambient +
 // hemisphere lights, ACES filmic tone mapping, sRGB output and fog. Expressions keep three's
 // operation order so ANGLE-on-Metal and native output agree as closely as possible.
-let scene3DShaderSource = """
+let scene3DShaderPrelude = """
 #include <metal_stdlib>
 using namespace metal;
 
@@ -23,6 +23,7 @@ struct FrameUniforms {
   int spotCount;
   int directionalCount;
   int hemisphereCount;
+  int offscreen;
 };
 
 struct ObjectUniforms {
@@ -44,7 +45,37 @@ struct ObjectUniforms {
   int opaque;
   int toneMapped;
   int fog;
+  int hasMap;
+  int hasEmissiveMap;
 };
+
+static float3 RRTAndODTFit(float3 v) {
+  float3 a = v * (v + 0.0245786) - 0.000090537;
+  float3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+  return a / b;
+}
+static float3 ACESFilmicToneMapping(float3 color) {
+  const float3x3 ACESInputMat = float3x3(float3(0.59719, 0.07600, 0.02840), float3(0.35458, 0.90834, 0.13383),
+                                         float3(0.04823, 0.01566, 0.83777));
+  const float3x3 ACESOutputMat = float3x3(float3(1.60475, -0.10208, -0.00327), float3(-0.53108, 1.10813, -0.07276),
+                                          float3(-0.07367, -0.00605, 1.07602));
+  color *= 1.0 / 0.6;
+  color = ACESInputMat * color;
+  color = RRTAndODTFit(color);
+  color = ACESOutputMat * color;
+  return saturate(color);
+}
+static float4 sRGBTransferOETF(float4 value) {
+  float3 low = value.rgb * 12.92;
+  float3 high = pow(value.rgb, float3(0.41666)) * 1.055 - float3(0.055);
+  return float4(select(high, low, value.rgb <= float3(0.0031308)), value.a);
+}
+
+"""
+
+let scene3DShaderSource = meshShader()
+
+private let meshShaderPrelude = scene3DShaderPrelude + """
 
 struct PointLight { float3 position; float3 color; float distance; float decay; };
 struct SpotLight {
@@ -58,14 +89,17 @@ struct VertexOut {
   float3 viewPosition;
   float3 normal;
   float fogDepth;
+  float2 uv;
 };
 
 vertex VertexOut scene3d_vertex(uint vid [[vertex_id]],
                                 const device packed_float3 *positions [[buffer(0)]],
                                 const device packed_float3 *normals [[buffer(1)]],
                                 constant ObjectUniforms &object [[buffer(2)]],
-                                constant FrameUniforms &frame [[buffer(3)]]) {
+                                constant FrameUniforms &frame [[buffer(3)]],
+                                const device packed_float2 *uvs [[buffer(4)]]) {
   VertexOut out;
+  out.uv = float2(uvs[vid]);
   float3 objectNormal = float3(normals[vid]);
   float3x3 normalMatrix = float3x3(object.normalMatrix[0].xyz, object.normalMatrix[1].xyz, object.normalMatrix[2].xyz);
   float3 transformedNormal = normalMatrix * objectNormal;
@@ -185,27 +219,10 @@ static void computeMultiscattering(float2 fab, float3 specularColor, float specu
   multiScatter += Fms * Ems;
 }
 
-static float3 RRTAndODTFit(float3 v) {
-  float3 a = v * (v + 0.0245786) - 0.000090537;
-  float3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
-  return a / b;
-}
-static float3 ACESFilmicToneMapping(float3 color) {
-  const float3x3 ACESInputMat = float3x3(float3(0.59719, 0.07600, 0.02840), float3(0.35458, 0.90834, 0.13383),
-                                         float3(0.04823, 0.01566, 0.83777));
-  const float3x3 ACESOutputMat = float3x3(float3(1.60475, -0.10208, -0.00327), float3(-0.53108, 1.10813, -0.07276),
-                                          float3(-0.07367, -0.00605, 1.07602));
-  color *= 1.0 / 0.6;
-  color = ACESInputMat * color;
-  color = RRTAndODTFit(color);
-  color = ACESOutputMat * color;
-  return saturate(color);
-}
-static float4 sRGBTransferOETF(float4 value) {
-  float3 low = value.rgb * 12.92;
-  float3 high = pow(value.rgb, float3(0.41666)) * 1.055 - float3(0.055);
-  return float4(select(high, low, value.rgb <= float3(0.0031308)), value.a);
-}
+"""
+
+func meshShader(arguments: String = "", emissive: String = "") -> String {
+  meshShaderPrelude + """
 
 fragment float4 scene3d_fragment(VertexOut in [[stage_in]], bool frontFacing [[front_facing]],
                                  constant ObjectUniforms &object [[buffer(0)]],
@@ -215,8 +232,11 @@ fragment float4 scene3d_fragment(VertexOut in [[stage_in]], bool frontFacing [[f
                                  constant DirectionalLight *directionalLights [[buffer(4)]],
                                  constant HemisphereLight *hemisphereLights [[buffer(5)]],
                                  texture2d<float> dfgLUT [[texture(0)]],
-                                 sampler lutSampler [[sampler(0)]]) {
+                                 sampler lutSampler [[sampler(0)]],
+                                 texture2d<float> colorMap [[texture(1)]],
+                                 texture2d<float> emissiveMap [[texture(2)]]\(arguments)) {
   float4 diffuseColor = float4(object.diffuse, object.opacity);
+  if (object.hasMap) diffuseColor *= colorMap.sample(lutSampler, in.uv);
   float faceDirection = frontFacing ? 1.0 : -1.0;
   float3 normal;
   if (object.flatShading != 0) {
@@ -306,6 +326,13 @@ fragment float4 scene3d_fragment(VertexOut in [[stage_in]], bool frontFacing [[f
       reflected.indirectDiffuse += irradiance * BRDF_Lambert(physical.diffuseColor);
     }
     float3 totalEmissiveRadiance = object.emissive;
+    if (object.hasEmissiveMap) totalEmissiveRadiance *= emissiveMap.sample(lutSampler, in.uv).rgb;
+    \(emissive)
+""" + meshShaderFooter
+}
+
+private let meshShaderFooter = """
+
     if (model == 3) {
       float3 totalDiffuse = reflected.directDiffuse + reflected.indirectDiffuse;
       float3 totalSpecular = reflected.directSpecular + reflected.indirectSpecular;
@@ -320,7 +347,7 @@ fragment float4 scene3d_fragment(VertexOut in [[stage_in]], bool frontFacing [[f
   if (object.opaque != 0) diffuseColor.a = 1.0;
   float4 color = float4(outgoingLight, diffuseColor.a);
   if (frame.toneMapping != 0 && object.toneMapped != 0) color.rgb = ACESFilmicToneMapping(color.rgb);
-  color = sRGBTransferOETF(color);
+  if (!frame.offscreen) color = sRGBTransferOETF(color);
   if (frame.fogType != 0 && object.fog != 0) {
     float fogFactor = frame.fogType == 2
       ? 1.0 - exp(-frame.fogDensity * frame.fogDensity * in.fogDepth * in.fogDepth)

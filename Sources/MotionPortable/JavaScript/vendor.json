@@ -1,6 +1,6 @@
 {
   "identity": "react@18.3.1 react-reconciler@0.29.2 scheduler@0.23.2 @motionswift/remotion@0.1.0",
-  "sha256": "2d902993d0b3f5d1921bfe269d003ba219f8aa66b4b617f704072e33b13cb437",
+  "sha256": "74559d9ffeade7a14e90ba36f768fd2d7a7db285ba6f4ca4a5ec81cd80225b64",
   "specifiers": [
     "react",
     "react/jsx-runtime",

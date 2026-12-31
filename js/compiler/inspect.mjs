@@ -4,7 +4,7 @@ const THREE_ELEMENTS = new Set(['group', 'object3D', 'mesh', 'primitive', 'ambie
   'spotLight', 'hemisphereLight', 'color', 'fog', 'fogExp2', 'boxGeometry', 'sphereGeometry', 'planeGeometry',
   'cylinderGeometry', 'coneGeometry', 'torusGeometry', 'torusKnotGeometry', 'circleGeometry', 'ringGeometry',
   'icosahedronGeometry', 'octahedronGeometry', 'tetrahedronGeometry', 'dodecahedronGeometry', 'meshBasicMaterial',
-  'meshLambertMaterial', 'meshPhongMaterial', 'meshStandardMaterial', 'meshPhysicalMaterial', 'meshNormalMaterial']);
+  'meshLambertMaterial', 'meshPhongMaterial', 'meshStandardMaterial', 'meshPhysicalMaterial', 'meshNormalMaterial', 'shaderMaterial']);
 export function inspect(source, file, subset) {
   const diagnostics = [];
   function lint(ast, file) {

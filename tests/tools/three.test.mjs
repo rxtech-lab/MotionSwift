@@ -101,3 +101,22 @@ test('3D gate counts changed pixels, large deltas and PSNR', () => {
 test('3D fixtures type check against the MotionSwift three subset', () => {
   assert.deepEqual(check(path.join(testRoot, 'three'), 'src/index.ts'), []);
 });
+
+test('render textures and shader uniforms survive serialization without embedding pixels', () => {
+  const pass = node('ms-three', {__msTexture: 'desk', __msScene: () => fiber.__serialize(state({fov: 45}), node('ms-three'))});
+  const canvas = children => JSON.parse(fiber.__serialize(state(), node('ms-three', {}, children)));
+  const material = source => node('mesh', {}, [node('planeGeometry'), node('shaderMaterial', source)]);
+  const fragmentShader = 'uniform sampler2D feed; void main(){gl_FragColor=texture2D(feed, vec2(0.5));}';
+  const uniforms = {feed: {value: 'desk'}, crop: {value:[0,0,1,1]}, power: {value: 1.2}};
+  const scene = canvas([pass, material({fragmentShader, uniforms})]);
+  assert.equal(scene.textures[0].scene.camera.fov, 45);
+  assert.equal(scene.objects.length, 1);
+  assert.deepEqual(scene.objects[0].material.shader, {fragmentShader, uniforms: {feed:'desk', crop:[0,0,1,1], power:1.2}});
+  assert.throws(() => canvas([pass, pass]), /Duplicate RenderTexture/);
+  assert.throws(() => canvas([material({fragmentShader, uniforms: {x:{value: NaN}}})]), /finite/);
+  assert.throws(() => canvas([material({fragmentShader, uniforms: {feed:{value: 'https://example.com/'}}})]), /Texture must name/);
+});
+
+test('the compiler accepts live texture and shader declarations', () => {
+  assert.deepEqual(check(path.join(testRoot, 'tools'), 'fixtures/three-textures.tsx'), []);
+});

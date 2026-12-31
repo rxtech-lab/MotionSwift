@@ -23,8 +23,10 @@ public final class SceneRenderer3D {
   private static let libraries = LibraryCache()
   private let device: any MTLDevice
   private let queue: any MTLCommandQueue
-  private let opaquePipeline: any MTLRenderPipelineState
-  private let blendPipeline: any MTLRenderPipelineState
+  private let library: any MTLLibrary
+  private var pipelines: [PipelineKey: any MTLRenderPipelineState] = [:]
+  private var shaders: [ShaderSource: CompiledShader] = [:]
+  private var passes: [String: RenderTargets] = [:]
   private var depthStates: [Int: any MTLDepthStencilState] = [:]
   private let lut: any MTLTexture
   private let lutSampler: any MTLSamplerState
@@ -42,32 +44,7 @@ public final class SceneRenderer3D {
     self.queue = queue
     let samples = device.supportsTextureSampleCount(4) ? 4 : 1
     sampleCount = samples
-    let library = try Self.libraries.library(for: device)
-    guard let vertex = library.makeFunction(name: "scene3d_vertex"),
-      let fragment = library.makeFunction(name: "scene3d_fragment")
-    else { throw MotionError("Missing 3D shader functions") }
-    func pipeline(blending: Bool) throws -> any MTLRenderPipelineState {
-      let descriptor = MTLRenderPipelineDescriptor()
-      descriptor.vertexFunction = vertex
-      descriptor.fragmentFunction = fragment
-      descriptor.rasterSampleCount = samples
-      descriptor.depthAttachmentPixelFormat = .depth32Float
-      let color = descriptor.colorAttachments[0]!
-      color.pixelFormat = .rgba8Unorm
-      if blending {
-        // three.js NormalBlending without premultiplied alpha.
-        color.isBlendingEnabled = true
-        color.rgbBlendOperation = .add
-        color.alphaBlendOperation = .add
-        color.sourceRGBBlendFactor = .sourceAlpha
-        color.destinationRGBBlendFactor = .oneMinusSourceAlpha
-        color.sourceAlphaBlendFactor = .one
-        color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-      }
-      return try device.makeRenderPipelineState(descriptor: descriptor)
-    }
-    opaquePipeline = try pipeline(blending: false)
-    blendPipeline = try pipeline(blending: true)
+    library = try Self.libraries.library(for: device)
     let lutDescriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: 16, height: 16,
       mipmapped: false)
     lutDescriptor.usage = .shaderRead
@@ -95,62 +72,21 @@ public final class SceneRenderer3D {
   }
 
   public func render(_ scene: Scene3D, devicePixelRatio: Double) throws -> Scene3DImage {
+    try scene.validate()
+    guard devicePixelRatio.isFinite, scene.width * scene.dpr[0] <= 16384, scene.height * scene.dpr[0] <= 16384,
+          scene.width * min(devicePixelRatio, scene.dpr[1]) <= 16384,
+          scene.height * min(devicePixelRatio, scene.dpr[1]) <= 16384 else { throw MotionError("ThreeCanvas is too large") }
     let size = Self.pixelSize(scene, devicePixelRatio: devicePixelRatio)
-    guard size.width <= 16384, size.height <= 16384 else { throw MotionError("ThreeCanvas is too large") }
-    let targets = try target(width: size.width, height: size.height)
-    var resolved = try SceneFrame3D(scene, mesh: mesh, model: model)
-    let view = resolved.view
-    let pass = MTLRenderPassDescriptor()
-    pass.colorAttachments[0].texture = sampleCount > 1 ? targets.color : targets.resolve
-    pass.colorAttachments[0].resolveTexture = sampleCount > 1 ? targets.resolve : nil
-    pass.colorAttachments[0].loadAction = .clear
-    pass.colorAttachments[0].storeAction = sampleCount > 1 ? .multisampleResolve : .store
-    if let background = scene.background {
-      let srgb = background.map(Math3D.linearToSRGB)
-      pass.colorAttachments[0].clearColor = MTLClearColor(red: srgb[0], green: srgb[1], blue: srgb[2], alpha: 1)
-    } else {
-      pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+    guard let commands = queue.makeCommandBuffer() else { throw MotionError("Cannot create 3D command buffer") }
+    // Same command buffer, no CPU readback between passes. Reuse allocations, never a previous frame's pixels.
+    let names = Set((scene.textures ?? []).map(\.name))
+    passes = passes.filter { names.contains($0.key) }
+    for pass in scene.textures ?? [] {
+      let target = try target(width: Int(pass.scene.width), height: Int(pass.scene.height), name: pass.name)
+      try encode(pass.scene, into: target, commands: commands, offscreen: true)
     }
-    pass.depthAttachment.texture = targets.depth
-    pass.depthAttachment.loadAction = .clear
-    pass.depthAttachment.storeAction = .dontCare
-    pass.depthAttachment.clearDepth = 1
-    guard let commands = queue.makeCommandBuffer(), let encoder = commands.makeRenderCommandEncoder(descriptor: pass)
-    else { throw MotionError("Cannot encode 3D render pass") }
-    encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(size.width), height: Double(size.height),
-      znear: 0, zfar: 1))
-    encoder.setVertexBytes(&resolved.frame, length: MemoryLayout<FrameUniforms>.stride, index: 3)
-    encoder.setFragmentBytes(&resolved.frame, length: MemoryLayout<FrameUniforms>.stride, index: 1)
-    func lights<T>(_ values: [T], index: Int) {
-      if values.isEmpty {
-        // Metal validates space for one element of each shader pointer even when its
-        // light count is zero. A fixed 16-byte placeholder is smaller than every light struct.
-        let empty = [UInt8](repeating: 0, count: MemoryLayout<T>.stride)
-        empty.withUnsafeBytes { bytes in
-          encoder.setFragmentBytes(bytes.baseAddress!, length: bytes.count, index: index)
-        }
-      } else {
-        values.withUnsafeBytes { bytes in
-          encoder.setFragmentBytes(bytes.baseAddress!, length: bytes.count, index: index)
-        }
-      }
-    }
-    lights(resolved.points, index: 2)
-    lights(resolved.spots, index: 3)
-    lights(resolved.directionals, index: 4)
-    lights(resolved.hemispheres, index: 5)
-    encoder.setFragmentTexture(lut, index: 0)
-    encoder.setFragmentSamplerState(lutSampler, index: 0)
-    for item in resolved.opaque { draw(item, side: item.material.side, view: view, encoder: encoder, blending: false) }
-    for item in resolved.transparent {
-      if item.material.side == 2 {
-        draw(item, side: 1, view: view, encoder: encoder, blending: true)
-        draw(item, side: 0, view: view, encoder: encoder, blending: true)
-      } else {
-        draw(item, side: item.material.side, view: view, encoder: encoder, blending: true)
-      }
-    }
-    encoder.endEncoding()
+    let targets = try target(width: size.width, height: size.height, name: nil)
+    try encode(scene, into: targets, commands: commands, offscreen: false)
     // Copy the resolved frame into a linear shared buffer on the GPU. Reading a (losslessly
     // compressed) texture with getBytes serializes every worker on a driver queue.
     let row = size.width * 4
@@ -174,8 +110,74 @@ public final class SceneRenderer3D {
     return Scene3DImage(pixels: pixels, width: size.width, height: size.height)
   }
 
+  private func encode(_ scene: Scene3D, into targets: RenderTargets, commands: any MTLCommandBuffer,
+                      offscreen: Bool) throws {
+    var resolved = try SceneFrame3D(scene, mesh: mesh, model: model)
+    let view = resolved.view
+    resolved.frame.offscreen = offscreen ? 1 : 0
+    if offscreen {
+      resolved.frame.toneMapping = 0
+      if let fog = scene.fog { resolved.frame.fogColor = Math3D.vector(fog.color) }
+    }
+    let sampleCount = targets.color.sampleCount
+    let pass = MTLRenderPassDescriptor()
+    pass.colorAttachments[0].texture = sampleCount > 1 ? targets.color : targets.resolve
+    pass.colorAttachments[0].resolveTexture = sampleCount > 1 ? targets.resolve : nil
+    pass.colorAttachments[0].loadAction = .clear
+    pass.colorAttachments[0].storeAction = sampleCount > 1 ? .multisampleResolve : .store
+    if let background = scene.background {
+      let srgb = offscreen ? background : background.map(Math3D.linearToSRGB)
+      pass.colorAttachments[0].clearColor = MTLClearColor(red: srgb[0], green: srgb[1], blue: srgb[2], alpha: 1)
+    } else {
+      pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+    }
+    pass.depthAttachment.texture = targets.depth
+    pass.depthAttachment.loadAction = .clear
+    pass.depthAttachment.storeAction = .dontCare
+    pass.depthAttachment.clearDepth = 1
+    guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass)
+    else { throw MotionError("Cannot encode 3D render pass") }
+    defer { encoder.endEncoding() }
+    encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(targets.resolve.width), height: Double(targets.resolve.height),
+      znear: 0, zfar: 1))
+    encoder.setVertexBytes(&resolved.frame, length: MemoryLayout<FrameUniforms>.stride, index: 3)
+    encoder.setFragmentBytes(&resolved.frame, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+    func lights<T>(_ values: [T], index: Int) {
+      if values.isEmpty {
+        // Metal validates space for one element of each shader pointer even when its
+        // light count is zero. A fixed 16-byte placeholder is smaller than every light struct.
+        let empty = [UInt8](repeating: 0, count: MemoryLayout<T>.stride)
+        empty.withUnsafeBytes { bytes in
+          encoder.setFragmentBytes(bytes.baseAddress!, length: bytes.count, index: index)
+        }
+      } else {
+        values.withUnsafeBytes { bytes in
+          encoder.setFragmentBytes(bytes.baseAddress!, length: bytes.count, index: index)
+        }
+      }
+    }
+    lights(resolved.points, index: 2)
+    lights(resolved.spots, index: 3)
+    lights(resolved.directionals, index: 4)
+    lights(resolved.hemispheres, index: 5)
+    encoder.setFragmentTexture(lut, index: 0)
+    encoder.setFragmentSamplerState(lutSampler, index: 0)
+    func drawItem(_ item: RenderItem3D, _ side: Int) throws {
+      try draw(item, side: side, view: view, encoder: encoder, offscreen: offscreen)
+    }
+    for item in resolved.opaque { try drawItem(item, item.material.side) }
+    for item in resolved.transparent {
+      if item.material.side == 2 {
+        try drawItem(item, 1)
+        try drawItem(item, 0)
+      } else {
+        try drawItem(item, item.material.side)
+      }
+    }
+  }
+
   private func draw(_ item: RenderItem3D, side: Int, view: M4, encoder: any MTLRenderCommandEncoder,
-                    blending: Bool) {
+                    offscreen: Bool) throws {
     let material = item.material
     let modelView = view * item.world
     var uniforms = ObjectUniforms()
@@ -205,10 +207,25 @@ public final class SceneRenderer3D {
     encoder.setCullMode(side == 2 ? .none : .back)
     // The vertical flip (see the vertex shader) mirrors window-space winding.
     encoder.setFrontFacing(flip ? .counterClockwise : .clockwise)
-    encoder.setRenderPipelineState(blending ? blendPipeline : opaquePipeline)
+    let source = material.shader.map { ShaderSource($0, lit: material.type != "shader") }
+    let key = PipelineKey(source: source, blending: material.transparent, offscreen: offscreen)
+    if let source, let shader = material.shader {
+      let program = try program(source)
+      encoder.setRenderPipelineState(try pipeline(key, library: program.library))
+      try program.bind(shader.uniforms, encoder: encoder) { self.passes[$0]?.resolve }
+    } else {
+      encoder.setRenderPipelineState(try pipeline(key, library: library))
+    }
+    if material.type != "shader" {
+      uniforms.hasMap = material.map == nil ? 0 : 1
+      uniforms.hasEmissiveMap = material.emissiveMap == nil ? 0 : 1
+      encoder.setFragmentTexture(material.map.flatMap { passes[$0]?.resolve } ?? lut, index: 1)
+      encoder.setFragmentTexture(material.emissiveMap.flatMap { passes[$0]?.resolve } ?? lut, index: 2)
+    }
     encoder.setDepthStencilState(depthState(test: material.depthTest, write: material.depthWrite))
     encoder.setVertexBuffer(item.mesh.positions, offset: 0, index: 0)
     encoder.setVertexBuffer(item.mesh.normals, offset: 0, index: 1)
+    encoder.setVertexBuffer(item.mesh.uvs, offset: 0, index: 4)
     encoder.setVertexBytes(&uniforms, length: MemoryLayout<ObjectUniforms>.stride, index: 2)
     encoder.setFragmentBytes(&uniforms, length: MemoryLayout<ObjectUniforms>.stride, index: 0)
     if let indices = item.mesh.indices {
@@ -217,6 +234,45 @@ public final class SceneRenderer3D {
     } else {
       encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: item.mesh.count)
     }
+  }
+}
+
+extension SceneRenderer3D {
+  private struct PipelineKey: Hashable {
+    let source: ShaderSource?
+    let blending: Bool
+    let offscreen: Bool
+  }
+
+  private func program(_ source: ShaderSource) throws -> CompiledShader {
+    if let shader = shaders[source] { return shader }
+    let shader = try CompiledShader(source, device: device)
+    if shaders.count >= 32 { shaders.removeAll() }
+    shaders[source] = shader
+    return shader
+  }
+
+  private func pipeline(_ key: PipelineKey, library: any MTLLibrary) throws -> any MTLRenderPipelineState {
+    if let existing = pipelines[key] { return existing }
+    let descriptor = MTLRenderPipelineDescriptor()
+    descriptor.vertexFunction = library.makeFunction(name: "scene3d_vertex")
+    descriptor.fragmentFunction = library.makeFunction(name: "scene3d_fragment")
+    descriptor.rasterSampleCount = key.offscreen ? 1 : sampleCount
+    descriptor.depthAttachmentPixelFormat = .depth32Float
+    let color = descriptor.colorAttachments[0]!
+    color.pixelFormat = key.offscreen ? .rgba16Float : .rgba8Unorm
+    if key.blending {
+      // three.js NormalBlending without premultiplied alpha.
+      color.isBlendingEnabled = true
+      color.sourceRGBBlendFactor = .sourceAlpha
+      color.destinationRGBBlendFactor = .oneMinusSourceAlpha
+      color.sourceAlphaBlendFactor = .one
+      color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+    }
+    let pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+    if pipelines.count >= 128 { pipelines.removeAll() }
+    pipelines[key] = pipeline
+    return pipeline
   }
 
   private func depthState(test: Bool, write: Bool) -> any MTLDepthStencilState {
@@ -257,24 +313,27 @@ public final class SceneRenderer3D {
     return buffer
   }
 
-  private func target(width: Int, height: Int) throws -> RenderTargets {
-    if let targets, targets.resolve.width == width, targets.resolve.height == height { return targets }
+  private func target(width: Int, height: Int, name: String?) throws -> RenderTargets {
+    let cached = name.map { passes[$0] } ?? targets
+    if let cached, cached.resolve.width == width, cached.resolve.height == height { return cached }
+    let samples = name == nil ? sampleCount : 1
+    let format: MTLPixelFormat = name == nil ? .rgba8Unorm : .rgba16Float
     func texture(_ format: MTLPixelFormat, samples: Int, storage: MTLStorageMode) throws -> any MTLTexture {
       let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height,
         mipmapped: false)
       descriptor.textureType = samples > 1 ? .type2DMultisample : .type2D
       descriptor.sampleCount = samples
-      descriptor.usage = .renderTarget
+      descriptor.usage = name != nil && format == .rgba16Float ? [.renderTarget, .shaderRead] : .renderTarget
       descriptor.storageMode = storage
       guard let texture = device.makeTexture(descriptor: descriptor) else {
         throw MotionError("Cannot allocate \(width)x\(height) 3D render target")
       }
       return texture
     }
-    let created = RenderTargets(color: try texture(.rgba8Unorm, samples: sampleCount, storage: .private),
-      depth: try texture(.depth32Float, samples: sampleCount, storage: .private),
-      resolve: try texture(.rgba8Unorm, samples: 1, storage: .private))
-    targets = created
+    let resolve = try texture(format, samples: 1, storage: .private)
+    let created = RenderTargets(color: samples == 1 ? resolve : try texture(format, samples: samples, storage: .private),
+      depth: try texture(.depth32Float, samples: samples, storage: .private), resolve: resolve)
+    if let name { passes[name] = created } else { targets = created }
     return created
   }
 }

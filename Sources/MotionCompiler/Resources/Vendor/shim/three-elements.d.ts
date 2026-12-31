@@ -41,6 +41,14 @@ export interface ThreeElements {
   ringGeometry: GeometryProps<[number?, number?, number?, number?, number?, number?]>;
   icosahedronGeometry: GeometryProps<[number?, number?]>; octahedronGeometry: GeometryProps<[number?, number?]>;
   tetrahedronGeometry: GeometryProps<[number?, number?]>; dodecahedronGeometry: GeometryProps<[number?, number?]>;
-  meshBasicMaterial: MaterialProps; meshLambertMaterial: MaterialProps; meshPhongMaterial: MaterialProps;
-  meshStandardMaterial: MaterialProps; meshPhysicalMaterial: MaterialProps; meshNormalMaterial: MaterialProps;
+  shaderMaterial: Pick<MaterialProps, 'key' | 'side' | 'visible' | 'transparent' | 'depthTest' | 'depthWrite' | 'toneMapped'> & ShaderProps & {vertexShader?: string};
+  meshBasicMaterial: MaterialProps & {map?: string}; meshLambertMaterial: LitProps; meshPhongMaterial: LitProps;
+  meshStandardMaterial: LitProps; meshPhysicalMaterial: LitProps; meshNormalMaterial: MaterialProps;
+}
+interface ShaderProps {
+  fragmentShader: string;
+  uniforms?: Record<string, {value: number | string | readonly number[] | Color | Vector3 | import('./three').Vector2}>;
+}
+interface LitProps extends MaterialProps {
+  map?: string; emissiveMap?: string; emissiveShader?: ShaderProps;
 }
