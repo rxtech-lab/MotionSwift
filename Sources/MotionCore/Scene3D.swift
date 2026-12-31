@@ -139,8 +139,8 @@ public struct Scene3D: Codable, Sendable, Equatable {
     public var scale: [Double]
     public let visible: Bool
     public let renderOrder: Double
-    public let geometry: Geometry?
-    public let material: Material?
+    public internal(set) var geometry: Geometry?
+    public internal(set) var material: Material?
     public let light: Light?
     /// Model source (`static:`, file path or URL) for `model` objects.
     public let src: String?
