@@ -30,6 +30,9 @@ enum RuntimeGlobals {
       return value.data(using: .isoLatin1)?.base64EncodedString()
     }
     let fetch: (String, String, [String: String], String) -> [String: Any] = { address, method, headers, body in
+      guard ProcessInfo.processInfo.environment["RXCODE_RENDER_DIRECTORY"] == nil else {
+        return ["error": "Network requests are disabled during isolated rendering."]
+      }
       guard let url = URL(string: address), ["http", "https"].contains(url.scheme ?? "") else {
         return ["error": "fetch requires an absolute HTTP(S) URL: \(address)"]
       }

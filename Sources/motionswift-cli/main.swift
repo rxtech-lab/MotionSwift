@@ -169,7 +169,7 @@ func run() throws {
     }
   }
   let (bundle, runtime) = try compileAndLoad(timingFile: timingFile) {
-    if command == "render", arguments.options["compiler"] == "portable" {
+    if command == "render" || command == "still", arguments.options["compiler"] == "portable" {
       return try GraphLinker.link(PortableCompiler().compile(project: project, entry: entry))
     }
     return try Compiler(cacheEnabled: false).compile(project: project, entry: entry)
