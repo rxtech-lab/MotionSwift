@@ -46,15 +46,12 @@ if [[ "$signer" != - ]]; then
   xcrun stapler staple "$app"
 fi
 "$RXCODE_CLI" package "$app" --output "$out/MotionSwift.zip" > "$out/metadata.json"
-if [[ -z ${EXTENSION_PRIVATE_KEY:-} ]]; then
-  [[ "$signer" == - ]]
+# Production signing runs separately so the certificate is never in the build environment.
+if [[ "$signer" == - ]]; then
   keys=$("$RXCODE_CLI" keygen)
-  export EXTENSION_PRIVATE_KEY=$(jq -r .privateKey <<< "$keys")
-  export EXTENSION_KEY_ID=fixture
   jq '{fixture:.publicKey}' <<< "$keys" > "$out/keys.json"
-fi
-"$RXCODE_CLI" sign --metadata "$out/metadata.json" --key-env EXTENSION_PRIVATE_KEY --key-id "$EXTENSION_KEY_ID" --output "$out/signature.json"
-if [[ -f "$out/keys.json" ]]; then
+  EXTENSION_PRIVATE_KEY=$(jq -er .privateKey <<< "$keys") "$RXCODE_CLI" sign \
+    --metadata "$out/metadata.json" --key-env EXTENSION_PRIVATE_KEY --key-id fixture --output "$out/signature.json"
   "$RXCODE_CLI" verify --archive "$out/MotionSwift.zip" --envelope "$out/signature.json" --keys "$out/keys.json"
 fi
 unzip -l "$out/MotionSwift.zip" | tail -1

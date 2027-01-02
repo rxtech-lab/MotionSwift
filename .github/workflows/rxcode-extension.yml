@@ -1,5 +1,7 @@
 name: RxCode extension
 on:
+  # Standalone dispatch checks the production secret without releasing anything.
+  workflow_dispatch:
   pull_request:
   workflow_call:
     inputs:
@@ -10,6 +12,17 @@ permissions:
   contents: read
   actions: read
 jobs:
+  check-certificate:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.tag == ''
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: node scripts/rxcode-certificate.mjs check
+        env:
+          FLOWCY_EXTENSION_CERTIFICATE: ${{ secrets.FLOWCY_EXTENSION_CERTIFICATE }}
   package:
     if: github.event_name == 'pull_request'
     runs-on: macos-26
@@ -60,21 +73,24 @@ jobs:
           p12-file-base64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
           p12-password: ${{ secrets.P12_PASSWORD }}
           keychain: extension-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Sign release
+      - name: Sign and notarize the app
         env:
           TAG: ${{ inputs.tag }}
           SIGNING_CERTIFICATE_NAME: ${{ secrets.SIGNING_CERTIFICATE_NAME }}
-          EXTENSION_PRIVATE_KEY: ${{ secrets.RXCODE_EXTENSION_PRIVATE_KEY }}
-          EXTENSION_KEY_ID: ${{ secrets.RXCODE_EXTENSION_KEY_ID }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_ID_PWD: ${{ secrets.APPLE_ID_PWD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          test -n "$SIGNING_CERTIFICATE_NAME" && test -n "$EXTENSION_PRIVATE_KEY" || exit 1
+          [[ -n "$SIGNING_CERTIFICATE_NAME" && "$SIGNING_CERTIFICATE_NAME" != - ]]
           bash scripts/rxcode-package.sh "$RUNNER_TEMP/package" "${TAG#v}"
       - *fixture
+      - name: Sign and verify the tested archive with the trusted Flowcy certificate
+        env:
+          TAG: ${{ inputs.tag }}
+          FLOWCY_EXTENSION_CERTIFICATE: ${{ secrets.FLOWCY_EXTENSION_CERTIFICATE }}
+        run: node scripts/rxcode-certificate.mjs sign "$RUNNER_TEMP/package" "$TAG"
       - *retain
-  candidate:
+  publish:
     needs: sign
     environment: production
     runs-on: ubuntu-latest
@@ -87,6 +103,8 @@ jobs:
         with:
           name: motionswift-extension-${{ github.run_id }}
           path: package
-      - run: bash scripts/rxcode-publish.sh package
+      - name: Publish and verify the public marketplace download
         env:
-          FLOWCY_EXTENSION_TOKEN: ${{ secrets.FLOWCY_EXTENSION_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          FLOWCY_EXTENSION_CERTIFICATE: ${{ secrets.FLOWCY_EXTENSION_CERTIFICATE }}
+        run: node scripts/rxcode-certificate.mjs publish package "$TAG"
